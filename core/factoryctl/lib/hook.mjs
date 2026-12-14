@@ -1,0 +1,102 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { git, repoRoot } from './util.mjs';
+import { configPath, loadConfig } from './config.mjs';
+import { addEvent, currentId, loadRun } from './run.mjs';
+
+const PROTECTED = ['docs/factory/CHARTER.md', '.factory/factory.yaml', '.factory/current'];
+const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
+
+const defaultBranches = (cwd) => {
+  const head = git(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true });
+  return [...new Set(['main', 'master', head?.replace(/^origin\//, '')].filter(Boolean))];
+};
+
+/**
+ * Returns a reason to block a shell command, or null. This is a guardrail against mistakes,
+ * not a security boundary: branch protection on the remote is what actually enforces merges.
+ */
+export function guardCommand(command, { cwd, unattended = false } = {}) {
+  const segments = command.split(/&&|\|\||;|\n|\|/).map((s) => s.trim()).filter(Boolean);
+  const current = () => git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true });
+  for (const seg of segments) {
+    if (/\bgh\s+pr\s+(merge|ready)\b/.test(seg) || /\bgh\s+pr\s+review\b.*--approve/.test(seg))
+      return 'the factory never merges, approves or readies a PR; a human does that';
+    if (/\bgh\s+api\b.*\/merge\b/.test(seg)) return 'the factory never merges a PR';
+    const push = seg.match(/\bgit\b.*?\bpush\b(.*)$/);
+    if (push) {
+      const args = push[1].split(/\s+/).filter(Boolean);
+      if (args.some((a) => /^(-f|--force|--force-with-lease.*|--mirror|--delete)$/.test(a) || a.startsWith('+')))
+        return 'force pushes and remote deletes are not allowed';
+      const refs = args.filter((a) => !a.startsWith('-')).slice(1);
+      const targets = refs.length ? refs.map((r) => r.split(':').pop().replace(/^refs\/heads\//, '')) : [current()];
+      if (targets.some((t) => defaultBranches(cwd).includes(t === 'HEAD' ? current() : t))) return 'pushing to the default branch is not allowed';
+    }
+    if (/\bgit\b(\s+-C\s+\S+)?\s+merge\b(?!-)/.test(seg) && !/--abort/.test(seg) && defaultBranches(cwd).includes(current()))
+      return 'merging into the default branch is not allowed';
+    const writes = /(>|\btee\b|\bsed\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|writeFile)/.test(seg);
+    if (writes && PROTECTED.some((p) => seg.includes(p))) return 'the charter and factory config are human-owned';
+    if (writes && STATE_FILES.test(seg)) return 'run state is changed only through factoryctl';
+    if (unattended && /factoryctl(\.mjs)?["']?\s+gate\s+decide/.test(seg)) return 'an unattended run cannot approve its own gate';
+  }
+  return null;
+}
+
+export function guardPath(file, root) {
+  const rel = path.relative(root, path.resolve(root, file));
+  if (PROTECTED.includes(rel)) return 'the charter and factory config are human-owned';
+  if (STATE_FILES.test(rel)) return 'run state is changed only through factoryctl';
+  return null;
+}
+
+const clip = (s, n = 200) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
+
+/** Handles a hook payload from either harness and returns { stdout, stderr, code }. */
+export function handleHook(event, payload, harness = 'claude') {
+  const cwd = payload.cwd && fs.existsSync(payload.cwd) ? payload.cwd : payload.workspacePaths?.[0] || process.cwd();
+  const ag = harness === 'antigravity';
+  const allow = { stdout: ag ? '{}' : '', stderr: '', code: 0 };
+  const root = repoRoot(cwd);
+  // Do nothing in repositories that never ran init.
+  if (!fs.existsSync(configPath(root))) return allow;
+
+  const tool = payload.tool_name || payload.toolCall?.name;
+  const input = payload.tool_input || payload.toolCall?.args || {};
+  const command = input.command || input.CommandLine;
+  const file = input.file_path || input.notebook_path || input.TargetFile || input.AbsolutePath || input.path;
+  const id = currentId(root);
+  let run = null;
+  try { if (id) run = loadRun(root, id); } catch { /* stale pointer */ }
+
+  if (event === 'PreToolUse') {
+    const shell = tool === 'Bash' || tool === 'run_command';
+    let reason = null;
+    if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd, unattended: run?.unattended });
+    else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
+    if (!reason && shell && command) {
+      const cfg = loadConfig(root);
+      const gateCommands = Object.values(cfg.gates.commands || {}).filter(Boolean);
+      if (cfg.execution.enforce && cfg.execution.mode !== 'host' && !command.includes('factoryctl') && gateCommands.some((c) => command.trim().startsWith(c)))
+        reason = 'run tests in the sandbox: factoryctl sandbox exec -- <command>';
+    }
+    // Approving a gate is the human's decision, so the harness asks them to confirm it.
+    if (!reason && shell && command && /factoryctl(\.mjs)?["']?\s+gate\s+decide\b.*\bapprove\b/.test(command)) {
+      const why = 'factory: confirm that YOU approve this gate';
+      return ag
+        ? { stdout: JSON.stringify({ decision: 'force_ask', reason: why }), stderr: '', code: 0 }
+        : { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: why } }), stderr: '', code: 0 };
+    }
+    if (reason) {
+      if (run) addEvent(root, run.id, 'guard.blocked', { tool, command: clip(command), file, reason });
+      return ag
+        ? { stdout: JSON.stringify({ decision: 'deny', reason: `factory: ${reason}` }), stderr: '', code: 0 }
+        : { stdout: '', stderr: `factory: ${reason}`, code: 2 };
+    }
+  }
+
+  if (run && !['done', 'failed'].includes(run.status)) {
+    addEvent(root, run.id, `hook.${event}`, { tool, command: clip(command), file, description: clip(input.description), session: payload.session_id || payload.conversationId },
+      { agent: payload.agent_type || undefined, agent_id: payload.agent_id || undefined, model: payload.modelName || undefined });
+  }
+  return allow;
+}

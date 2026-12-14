@@ -1,0 +1,14 @@
+---
+name: factory-dashboard
+description: Start the live software factory dashboard in the browser.
+---
+> `<SKILL_DIR>` is the absolute path of the directory containing this SKILL.md. Replace it before running a command.
+> Where this says `$ARGUMENTS`, use the text the user typed after the command.
+
+Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"`.
+
+Start `factoryctl dashboard` in the background (add `--port <n>` if asked or the port is taken).
+Use `run_command` as an asynchronous command.
+Read the URL it prints (it is also in `.factory/dashboard.json`) and give it to the user, including the
+`?t=` token. It listens on localhost only. The server stops when this session's background task stops;
+`factoryctl dashboard` in a normal terminal keeps it running.

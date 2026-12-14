@@ -1,0 +1,41 @@
+---
+name: architect
+description: Software factory architecture stage. Decides whether a design discussion is needed and, if so, runs a debate between competing approaches.
+---
+Run factoryctl as: `node "${CLAUDE_PLUGIN_ROOT}/bin/factoryctl.mjs"`. Spawn agents with the Agent tool (`subagent_type` as named, `model` from `run next` when given), using the model from `run next`.
+All paths below are inside the run directory.
+
+## 1. Decide
+
+Spawn `factory:factory-architect` with task "decide". Read `arch/decision.md` and record it:
+`factoryctl run set arch_needed=true|false` (a `--arch`/`--no-arch` override wins automatically).
+Tell the user the decision and why in two sentences. If they disagree, follow them.
+If not needed, end the stage `ok`. Done.
+
+## 2. Propose
+
+Spawn `debate.proposers` copies of `factory:factory-proposer` **in parallel**, each with one lens and
+one output file `arch/approach-<n>.md`:
+
+1. Simplest thing that works, reusing existing patterns.
+2. Robustness and scale: failure isolation, growth, operability.
+3. A different paradigm: another data or control-flow shape.
+4. and beyond: security first; cost first; developer experience first.
+
+Give each the absolute path of [the approach template](references/approach-template.md).
+
+## 3. Debate
+
+For round 2 up to `debate.rounds`: spawn the proposers again, in parallel, each with its own lens, its
+own file and the paths of the **others'** files. Output: `arch/critique-<n>.md` (later rounds overwrite
+it with the updated position). Agents cannot talk to each other; the files are the conversation.
+
+## 4. Synthesize
+
+Spawn `factory:factory-architect` with task "synthesize". Check that `arch/ARCHITECTURE.md` and
+`arch/ADR.md` exist, then end the stage `ok`. The human gate follows.
+
+## Revising after feedback
+
+When the stage comes back with `feedback`, do not repeat the debate. Spawn the architect with task
+"revise" and the feedback. Re-run proposers only if the feedback asks for a new direction.

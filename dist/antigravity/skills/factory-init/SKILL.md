@@ -1,0 +1,32 @@
+---
+name: factory-init
+description: Set up a software factory in the current repository (charter, config, sandbox, AGENTS.md). Run once per repository.
+---
+> `<SKILL_DIR>` is the absolute path of the directory containing this SKILL.md. Replace it before running a command.
+> Where this says `$ARGUMENTS`, use the text the user typed after the command.
+
+Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"`.
+
+1. `factoryctl init-scan`. It needs a git repository with at least one commit; offer to create one.
+2. Read the README and main sources briefly, then ask the user, a few questions at a time, offering
+   what you detected as defaults:
+   - Purpose of the repository, in a sentence or two.
+   - Tier: `revival`, `greenfield`, `oss` or `client-production`. Explain that it sets how much the
+     factory may do without them.
+   - Protected paths (never change without approval) and load-bearing paths (extra review).
+   - Test condition: the commands for types, lint, test, build and audit; which gates are required;
+     anything extra ("integration tests for every endpoint", a coverage threshold inside the test command).
+   - Stop condition and how many PRs may wait for review (default 3).
+   - Architecture: let the architect decide per task (default) or `never`.
+   - Where tests run: `docker` (default), `auto`, or `host`.
+   - Whether to add unattended templates (GitHub Actions, routines, cron).
+3. Save the answers as JSON and run `factoryctl init-write --answers <file>`. Keys: `tier`, `purpose`,
+   `protected_paths`, `load_bearing_paths`, `test_paths`, `commands`, `required`, `test_condition`,
+   `stop_condition`, `review_queue_max`, `architecture`, `execution_mode`, `unattended`.
+4. Show what was created. For each `.factory-proposed` file, show the difference and let the user choose.
+5. Check `.factory/sandbox/Dockerfile` against the project (runtime version, system packages) and adjust
+   it. Then `factoryctl sandbox build` and `factoryctl gates full` to prove the gates run.
+6. Ask before creating GitHub labels (`factoryctl labels create`), since it changes the remote repository.
+7. `factoryctl doctor`. Recommend branch protection on the default branch: that, not this plugin, is
+   what guarantees nothing merges without a human.
+8. Ask whether to commit the new files. Commit only if they say yes.

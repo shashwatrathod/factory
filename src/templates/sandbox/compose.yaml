@@ -1,0 +1,16 @@
+# Rename to compose.yaml when tests need services such as a database.
+# The factory sets FACTORY_IMAGE and FACTORY_WORKDIR, and mounts the worktree at /workspace.
+services:
+  sandbox:
+    image: ${FACTORY_IMAGE}
+    working_dir: /workspace
+    depends_on: [db]
+    networks: [isolated]
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: factory
+    networks: [isolated]
+networks:
+  isolated:
+    internal: true # services can talk to each other, nothing reaches the internet

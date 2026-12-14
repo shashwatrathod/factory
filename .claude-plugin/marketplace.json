@@ -1,0 +1,13 @@
+{
+  "name": "software-factory",
+  "owner": {
+    "name": "Shashwat Rathod"
+  },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./dist/claude",
+      "description": "A software factory for your coding agent. Triage, architecture debate, behaviour specs, test-first implementation in Docker, independent verification and a draft PR, with humans at the gates."
+    }
+  ]
+}

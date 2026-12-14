@@ -1,0 +1,220 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { loadConfig } from '../lib/config.mjs';
+import * as runs from '../lib/run.mjs';
+import { guardCommand, guardPath, handleHook } from '../lib/hook.mjs';
+import { runGates, revertCheck, recordVerdict } from '../lib/quality.mjs';
+import { claim } from '../lib/claim.mjs';
+import * as init from '../lib/init.mjs';
+import { createServer, confined } from '../lib/dashboard.mjs';
+
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+const write = (root, rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), text);
+};
+
+/** A git repo whose gates are trivial shell commands run on the host. */
+function repo(t, yaml = '') {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'factory-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'config', 'user.email', 't@example.com');
+  git(root, 'config', 'user.name', 't');
+  write(root, '.factory/factory.yaml', `execution: { mode: host }\ngates: { commands: { types: "true", test: "test ! -f test/need.txt || test -f src/feature.txt" } }\n${yaml}`);
+  write(root, '.gitignore', '.factory/runs/\n.factory/worktrees/\n.factory/current\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'init');
+  return root;
+}
+
+const pass = (root, run, id) => {
+  runs.startStage(root, run, id);
+  return runs.endStage(root, run, id);
+};
+
+test('config merges overrides and keeps default stages', (t) => {
+  const root = repo(t, 'tier: oss\npipeline:\n  - { id: triage, skill: triage }\n  - { id: architect, skill: architect, enabled: false }\n');
+  const cfg = loadConfig(root);
+  assert.equal(cfg.tier, 'oss');
+  assert.deepEqual(cfg.pipeline.map((s) => s.id), ['triage', 'architect', 'spec', 'implement', 'verify', 'critique', 'pr', 'revise']);
+  assert.equal(cfg.pipeline[1].enabled, false);
+});
+
+test('a custom stage keeps its place', (t) => {
+  const root = repo(t, 'pipeline:\n  - { id: spec, skill: spec }\n  - { id: threat-model, skill: threat-model }\n');
+  const ids = loadConfig(root).pipeline.map((s) => s.id);
+  assert.equal(ids[ids.indexOf('spec') + 1], 'threat-model');
+});
+
+for (const [name, yaml] of [
+  ['disabled pr', 'pipeline: [{ id: pr, enabled: false }]'],
+  ['removed human PR gate', 'pipeline: [{ id: pr, gate: auto }]'],
+  ['unknown condition', 'pipeline: [{ id: spec, when: "vibes" }]'],
+]) {
+  test(`config rejects ${name}`, (t) => {
+    assert.throws(() => loadConfig(repo(t, yaml)), /invalid factory config/);
+  });
+}
+
+test('a small change skips the gates up to implement', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'small fix' });
+  assert.equal(runs.nextAction(root, run).stage, 'triage');
+  pass(root, run, 'triage');
+  runs.startStage(root, run, 'architect');
+  assert.throws(() => runs.endStage(root, run, 'architect'), /record the decision/);
+  run.arch_needed = false;
+  runs.endStage(root, run, 'architect');
+  write(runs.runDir(root, run.id), 'spec/SPEC.md', 'spec');
+  pass(root, run, 'spec');
+  assert.equal(runs.nextAction(root, run).stage, 'implement');
+});
+
+test('architecture waits for a human, and a rejection sends it back', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'new api', arch: true });
+  pass(root, run, 'triage');
+  write(runs.runDir(root, run.id), 'arch/ARCHITECTURE.md', 'design');
+  assert.equal(pass(root, run, 'architect').status, 'awaiting_human');
+  assert.equal(runs.nextAction(root, run).action, 'await_gate');
+  runs.decideGate(root, run.id, 'architect', 'reject', { comment: 'use a queue' });
+  const again = runs.nextAction(root, run);
+  assert.equal(again.stage, 'architect');
+  assert.equal(again.feedback, 'use a queue');
+  pass(root, run, 'architect');
+  runs.decideGate(root, run.id, 'architect', 'approve');
+  assert.throws(() => runs.decideGate(root, run.id, 'architect', 'reject'), /already approved/);
+  assert.equal(runs.nextAction(root, run).stage, 'spec');
+});
+
+test('implement, verify and the PR are enforced in order', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: false });
+  pass(root, run, 'triage');
+  pass(root, run, 'architect');
+  write(runs.runDir(root, run.id), 'spec/SPEC.md', 'spec');
+  pass(root, run, 'spec');
+  claim(root, run);
+  runs.startStage(root, run, 'implement');
+  assert.throws(() => runs.endStage(root, run, 'implement'), /not GREEN/);
+  write(run.worktree, 'test/need.txt', 'x');
+  assert.equal(runGates(root, 'full', run, { echo: false }).status, 'RED');
+  write(run.worktree, 'src/feature.txt', 'done');
+  const green = runGates(root, 'full', run, { echo: false });
+  assert.match(green.line, /^FACTORY_GATES: level=full status=GREEN passed=2 failed=0 failing=none skipped=lint,build misconfigured=none exec=host$/);
+  runs.endStage(root, run, 'implement');
+
+  runs.startStage(root, run, 'verify');
+  assert.throws(() => recordVerdict(root, run, 'verify', 'ACCEPT', ''), /revert-check/);
+  assert.equal(revertCheck(root, run).result, 'PASS');
+  recordVerdict(root, run, 'verify', 'ACCEPT', 'ok');
+  runs.endStage(root, run, 'verify');
+
+  assert.equal(runs.nextAction(root, run).stage, 'pr');
+  runs.startStage(root, run, 'pr');
+  assert.throws(() => runs.endStage(root, run, 'pr'), /record the PR/);
+  run.pr = 'local:factory/x';
+  runs.endStage(root, run, 'pr');
+  assert.deepEqual(runs.nextAction(root, run).action, 'done');
+  assert.equal(run.status, 'pr_open');
+});
+
+test('revert-check fails a test that passes without the change', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'hollow test', arch: false });
+  claim(root, run);
+  write(run.worktree, 'test/hollow.txt', 'x');
+  write(run.worktree, 'src/feature.txt', 'done');
+  assert.equal(revertCheck(root, run).result, 'FAIL');
+});
+
+test('repeated rejection blocks the run', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'loop', arch: false });
+  for (let i = 0; i < 2; i++) {
+    runs.startStage(root, run, 'verify');
+    runs.endStage(root, run, 'verify', { status: 'fail' });
+    assert.equal(run.status, 'running');
+  }
+  runs.startStage(root, run, 'verify');
+  runs.endStage(root, run, 'verify', { status: 'fail' });
+  assert.equal(run.status, 'blocked');
+});
+
+test('a missing required command is MISCONFIGURED and blocks the run', (t) => {
+  const root = repo(t);
+  write(root, '.factory/factory.yaml', 'execution: { mode: host }\ngates: { commands: { types: "true" } }\n');
+  const run = runs.newRun(root, { task: 'x' });
+  assert.equal(runGates(root, 'full', run, { echo: false }).status, 'MISCONFIGURED');
+  assert.equal(runs.loadRun(root, run.id).status, 'blocked');
+});
+
+test('a full review queue refuses new work', (t) => {
+  const root = repo(t, 'limits: { review_queue_max: 0 }');
+  assert.match(runs.checkStop(root, null, { sync: false })[0], /review_queue_full/);
+});
+
+test('the guard blocks merges, force pushes and edits to human-owned files', (t) => {
+  const root = repo(t);
+  for (const command of ['gh pr merge 3', 'cd x && gh pr ready 3', 'git push --force origin feature', 'git push origin main',
+    'git push', 'git merge factory/1', 'echo hi > docs/factory/CHARTER.md', "sed -i '' s/a/b/ .factory/factory.yaml",
+    'echo {} > .factory/runs/a/gates/approval-spec.json']) {
+    assert.ok(guardCommand(command, { cwd: root }), command);
+  }
+  for (const command of ['git push -u origin factory/12', 'gh pr create --draft', 'cat docs/factory/CHARTER.md', 'git status']) {
+    assert.equal(guardCommand(command, { cwd: root }), null, command);
+  }
+  assert.ok(guardPath(path.join(root, 'docs/factory/CHARTER.md'), root));
+  assert.ok(guardCommand('node factoryctl.mjs gate decide spec approve', { cwd: root, unattended: true }));
+});
+
+test('hooks answer in each harness format and stay silent outside factory repos', (t) => {
+  const root = repo(t);
+  const claude = handleHook('PreToolUse', { cwd: root, tool_name: 'Bash', tool_input: { command: 'gh pr merge 1' } });
+  assert.equal(claude.code, 2);
+  const ag = handleHook('PreToolUse', { workspacePaths: [root], toolCall: { name: 'run_command', args: { CommandLine: 'gh pr merge 1' } } }, 'antigravity');
+  assert.equal(JSON.parse(ag.stdout).decision, 'deny');
+  const ask = handleHook('PreToolUse', { cwd: root, tool_name: 'Bash', tool_input: { command: 'node "/p/bin/factoryctl.mjs" gate decide spec approve' } });
+  assert.equal(JSON.parse(ask.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'bare-'));
+  t.after(() => fs.rmSync(bare, { recursive: true, force: true }));
+  assert.equal(handleHook('PreToolUse', { cwd: bare, tool_name: 'Bash', tool_input: { command: 'gh pr merge 1' } }).code, 0);
+});
+
+test('init writes once and changes nothing the second time', (t) => {
+  const root = repo(t);
+  fs.rmSync(path.join(root, '.factory'), { recursive: true });
+  write(root, 'package.json', '{"scripts":{"test":"node --test"}}');
+  write(root, 'CLAUDE.md', 'mine\n');
+  const first = init.write(root, { purpose: 'x', protected_paths: ['migrations/**'] });
+  assert.ok(first.created.includes('.factory/factory.yaml'));
+  assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), 'mine\n@AGENTS.md\n');
+  assert.deepEqual(loadConfig(root).paths.protected, ['migrations/**']);
+  const second = init.write(root, { purpose: 'x', protected_paths: ['migrations/**'] });
+  assert.deepEqual([second.created, second.updated, second.proposed], [[], [], []]);
+});
+
+test('dashboard requires its token and confines artifacts to the run', async (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'x', arch: true });
+  runs.requestGate(root, run, 'spec');
+  const { server, token } = createServer(root);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(`${base}/api/runs`)).status, 401);
+  const headers = { 'x-factory-token': token };
+  assert.equal((await (await fetch(`${base}/api/runs`, { headers })).json()).runs.length, 1);
+  assert.equal((await fetch(`${base}/api/runs/${run.id}/artifact?path=../../factory.yaml`, { headers })).status, 404);
+  assert.equal(confined(runs.runDir(root, run.id), '/etc/hosts'), null);
+  const url = `${base}/api/gates/${run.id}/spec`;
+  assert.equal((await fetch(url, { method: 'POST', body: '{"decision":"approve"}' })).status, 401);
+  const ok = await fetch(url, { method: 'POST', headers, body: '{"decision":"approve","comment":"yes"}' });
+  assert.equal((await ok.json()).gate.by, 'dashboard');
+  assert.equal(runs.readGate(root, run.id, 'spec').status, 'approved');
+});

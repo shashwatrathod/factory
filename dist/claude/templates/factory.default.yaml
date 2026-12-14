@@ -1,0 +1,75 @@
+# Plugin defaults. A repository's .factory/factory.yaml is merged over this.
+version: 1
+tier: greenfield
+intake:
+  github: true
+  labels_prefix: "factory:"
+models:
+  deep: opus      # architecture, debate, cold verification, critique
+  fast: sonnet    # triage, spec, implementation
+execution:
+  mode: docker    # docker | host | auto
+  network_during_tests: false
+  enforce: false  # block bare host invocations of gate commands
+limits:
+  review_queue_max: 3
+  max_diff_lines: 400
+  run_timeout_min: 90
+stop_conditions:
+  - review_queue_full
+  - gate_misconfigured
+  - protected_path_touched_without_approval
+  - max_iterations_exceeded
+  - diff_too_large
+paths:
+  protected: []
+  load_bearing: []
+  tests:
+    - "test/**"
+    - "tests/**"
+    - "spec/**"
+    - "**/__tests__/**"
+    - "**/*.test.*"
+    - "**/*.spec.*"
+    - "**/test_*.py"
+    - "**/*_test.py"
+    - "**/*_test.go"
+    - "src/test/**"
+  generated:
+    - "package-lock.json"
+    - "pnpm-lock.yaml"
+    - "yarn.lock"
+    - "poetry.lock"
+    - "uv.lock"
+    - "Cargo.lock"
+    - "go.sum"
+gates:
+  fast: [types, lint]
+  full: [types, lint, test, build]
+  deep: [types, lint, test, build, audit]
+  required: [types, test]
+  commands: {}
+sandbox:
+  deps_command: ""
+  cache_paths: []
+  env: {}
+dashboard:
+  port: 4747
+  # Run after a dashboard decision on an unattended run. Set to [] to disable.
+  resume_command:
+    - claude
+    - -p
+    - "/factory:resume {id} --unattended"
+    - --permission-mode
+    - acceptEdits
+    - --allowedTools
+    - "Bash,Read,Grep,Glob,Edit,Write,Agent,Skill"
+pipeline:
+  - { id: triage, skill: triage, agent: factory-triager }
+  - { id: architect, skill: architect, agent: factory-architect, debate: { proposers: 3, rounds: 2 }, gate: { human_if: [arch_needed] } }
+  - { id: spec, skill: spec, agent: factory-specifier, gate: { human_if: [arch_needed, "tier>=oss"] } }
+  - { id: implement, skill: implement, agent: factory-implementer, loop: { max_iterations: 4, until: gates_green } }
+  - { id: verify, skill: verify, agent: factory-verifier, loop: { max_iterations: 2, on_reject: implement } }
+  - { id: critique, skill: verify, agent: factory-critic, when: load_bearing_touched, loop: { max_iterations: 1, on_reject: implement } }
+  - { id: pr, skill: pr, gate: human_pr }
+  - { id: revise, skill: revise, agent: factory-implementer, trigger: changes_requested, loop: { max_iterations: 3 } }

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Factory control room</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Factory <span id="repo"></span></h1>
+    <span id="queue" class="chip"></span>
+    <span id="live" class="chip">connecting…</span>
+  </header>
+  <p id="error" class="banner" hidden></p>
+  <main>
+    <aside>
+      <section>
+        <h2>Needs you</h2>
+        <div id="needs"></div>
+      </section>
+      <section>
+        <h2>Runs</h2>
+        <div id="runs"></div>
+      </section>
+    </aside>
+    <div id="detail"><p class="empty">Select a run.</p></div>
+  </main>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

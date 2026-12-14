@@ -1,0 +1,18 @@
+# Neutral hook definitions, translated per harness by scripts/build.mjs.
+# `tools` are capability names; SubagentStart/Stop exist only in Claude Code.
+- event: PreToolUse
+  tools: [shell, edit, other]
+  timeout: 15
+- event: PostToolUse
+  tools: [shell, edit, other]
+  timeout: 10
+- event: SessionStart
+  timeout: 10
+- event: SubagentStart
+  only: claude
+  timeout: 10
+- event: SubagentStop
+  only: claude
+  timeout: 10
+- event: Stop
+  timeout: 10

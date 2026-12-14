@@ -1,0 +1,11 @@
+name: factory
+displayName: Software Factory
+version: 0.1.0
+description: A software factory for your coding agent. Triage, architecture debate, behaviour specs, test-first implementation in Docker, independent verification and a draft PR, with humans at the gates.
+author: Shashwat Rathod
+license: MIT
+keywords: [software-factory, spec-driven, agents, docker]
+marketplace: software-factory
+suggestedPrompts:
+  - Set up a software factory in this repository
+  - Show the factory control room

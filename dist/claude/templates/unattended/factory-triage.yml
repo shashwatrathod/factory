@@ -1,0 +1,32 @@
+name: factory triage
+on:
+  issues:
+    types: [opened]
+  schedule:
+    - cron: "17 * * * *"
+permissions:
+  contents: read
+  issues: write
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Install the factory plugin
+        env:
+          FACTORY_PLUGIN_REPO: ${{ vars.FACTORY_PLUGIN_REPO }} # owner/repo of the plugin
+        run: |
+          claude plugin marketplace add "$FACTORY_PLUGIN_REPO"
+          claude plugin install factory@software-factory
+      - name: Triage
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        # The issue text is read by the agent through gh and is never interpolated into this command.
+        run: |
+          claude -p "/factory:triage --sweep --unattended" \
+            --permission-mode acceptEdits --allowedTools "Bash,Read,Grep,Glob,Write,Agent,Skill"

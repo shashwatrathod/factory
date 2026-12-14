@@ -1,0 +1,364 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
+import { loadConfig, TIERS } from './config.mjs';
+
+export const runsDir = (root) => path.join(root, '.factory', 'runs');
+export const runDir = (root, id) => path.join(runsDir(root), id);
+const currentFile = (root) => path.join(root, '.factory', 'current');
+
+export function currentId(root) {
+  try {
+    return fs.readFileSync(currentFile(root), 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadRun(root, id = currentId(root)) {
+  if (!id) throw new FactoryError('no current run; pass --run <id>');
+  if (!/^[\w.-]+$/.test(id)) throw new FactoryError(`bad run id: ${id}`);
+  const run = readJson(path.join(runDir(root, id), 'run.json'));
+  if (!run) throw new FactoryError(`run not found: ${id}`);
+  return run;
+}
+
+export function saveRun(root, run) {
+  run.updated = now();
+  writeJson(path.join(runDir(root, run.id), 'run.json'), run);
+  return run;
+}
+
+export const listRuns = (root) => {
+  if (!fs.existsSync(runsDir(root))) return [];
+  return fs.readdirSync(runsDir(root))
+    .map((id) => readJson(path.join(runDir(root, id), 'run.json')))
+    .filter(Boolean)
+    .sort((a, b) => b.created.localeCompare(a.created));
+};
+
+export function addEvent(root, id, type, data = {}, extra = {}) {
+  const dir = runDir(root, id);
+  if (!fs.existsSync(dir)) return;
+  fs.appendFileSync(path.join(dir, 'events.jsonl'), JSON.stringify({ ts: now(), run: id, type, ...extra, data }) + '\n');
+}
+
+export function newRun(root, { task, issue, unattended = false, arch }) {
+  const cfg = loadConfig(root);
+  if (issue && !task) {
+    const res = sh('gh', ['issue', 'view', String(issue), '--json', 'title,labels'], { cwd: root });
+    if (res.status !== 0) throw new FactoryError(`cannot read issue #${issue}: ${res.stderr?.trim() || res.error?.message}`);
+    const data = JSON.parse(res.stdout);
+    task = data.title;
+    var labels = data.labels.map((l) => l.name);
+  }
+  if (!task) throw new FactoryError('a task or --issue is required');
+
+  const existing = issue && listRuns(root).find((r) => r.issue === Number(issue) && !['done', 'failed'].includes(r.status));
+  if (existing) throw new FactoryError(`issue #${issue} already has run ${existing.id} (${existing.status}); resume it instead`);
+
+  const stamp = now().replace(/[-:]/g, '').slice(0, 15).replace('T', '-');
+  let id = `${stamp}-${issue ? `issue-${issue}` : slugify(task, 32)}`;
+  for (let n = 2; fs.existsSync(runDir(root, id)); n++) id = `${id.replace(/-\d$/, '')}-${n}`;
+
+  const run = {
+    id,
+    task,
+    issue: issue ? Number(issue) : null,
+    labels: labels || [],
+    status: 'running',
+    reason: null,
+    unattended,
+    arch_override: arch ?? null,
+    arch_needed: arch ?? null,
+    base: git(root, ['rev-parse', 'HEAD'], { allowFail: true }),
+    base_branch: git(root, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true }),
+    branch: null,
+    worktree: null,
+    pr: null,
+    slices: 1,
+    slice: 1,
+    created: now(),
+    stages: cfg.pipeline.map((s) => ({ ...s, status: 'pending', iterations: 0, red: 0, verdict: null })),
+  };
+  for (const sub of ['arch', 'spec', 'logs', 'gates']) fs.mkdirSync(path.join(runDir(root, id), sub), { recursive: true });
+  saveRun(root, run);
+  writeFile(currentFile(root), id + '\n');
+  addEvent(root, id, 'run.created', { task, issue: run.issue, unattended });
+  return run;
+}
+
+export function setCurrent(root, id) {
+  loadRun(root, id);
+  writeFile(currentFile(root), id + '\n');
+}
+
+const stageOf = (run, id) => {
+  const s = run.stages.find((x) => x.id === id);
+  if (!s) throw new FactoryError(`unknown stage ${id}; stages: ${run.stages.map((x) => x.id).join(', ')}`);
+  return s;
+};
+
+export function changedFiles(root, run) {
+  if (!run.worktree || !fs.existsSync(run.worktree)) return [];
+  const tracked = git(run.worktree, ['diff', '--name-only', run.base], { allowFail: true }) || '';
+  const untracked = git(run.worktree, ['ls-files', '--others', '--exclude-standard'], { allowFail: true }) || '';
+  return [...new Set([...tracked.split('\n'), ...untracked.split('\n')].filter(Boolean))];
+}
+
+export function diffLines(run, cfg) {
+  if (!run.worktree || !fs.existsSync(run.worktree)) return 0;
+  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, 'docs/factory/decisions/**'];
+  const out = git(run.worktree, ['diff', '--numstat', run.base], { allowFail: true }) || '';
+  return out.split('\n').filter(Boolean).reduce((sum, line) => {
+    const [add, del, file] = line.split('\t');
+    return matchAny(file, exclude) ? sum : sum + (Number(add) || 0) + (Number(del) || 0);
+  }, 0);
+}
+
+export function evalCondition(cond, { root, run, cfg }) {
+  if (!cond || cond === 'always') return true;
+  if (cond === 'arch_needed') return run.arch_needed === true;
+  if (cond === 'load_bearing_touched') return changedFiles(root, run).some((f) => matchAny(f, cfg.paths.load_bearing));
+  if (cond.startsWith('tier>=')) return TIERS.indexOf(cfg.tier) >= TIERS.indexOf(cond.slice(6));
+  if (cond.startsWith('issue_label:')) return run.labels.includes(cond.slice('issue_label:'.length));
+  return false;
+}
+
+function needsHuman(stage, ctx) {
+  if (stage.gate === 'human') return true;
+  if (stage.gate?.human_if) return stage.gate.human_if.some((c) => evalCondition(c, ctx));
+  return false;
+}
+
+export const gateFile = (root, id, name) => path.join(runDir(root, id), 'gates', `approval-${name}.json`);
+
+const ARTIFACTS = { architect: 'arch/ARCHITECTURE.md', spec: 'spec/SPEC.md' };
+
+export function requestGate(root, run, name, artifact = ARTIFACTS[name] || null) {
+  const gate = { name, status: 'pending', artifact, requested: now(), decided: null, by: null, comment: null };
+  writeJson(gateFile(root, run.id, name), gate);
+  addEvent(root, run.id, 'gate.requested', { gate: name, artifact });
+  return gate;
+}
+
+export function readGate(root, id, name) {
+  if (!/^[\w-]+$/.test(name)) throw new FactoryError(`bad gate name: ${name}`);
+  return readJson(gateFile(root, id, name));
+}
+
+export function decideGate(root, id, name, decision, { by = 'chat', comment = '' } = {}) {
+  if (!['approve', 'reject'].includes(decision)) throw new FactoryError('decision must be approve or reject');
+  const gate = readGate(root, id, name);
+  if (!gate) throw new FactoryError(`no gate "${name}" on run ${id}`);
+  if (gate.status !== 'pending') throw new FactoryError(`gate "${name}" was already ${gate.status}`);
+  Object.assign(gate, { status: decision === 'approve' ? 'approved' : 'rejected', decided: now(), by, comment });
+  writeJson(gateFile(root, id, name), gate);
+  addEvent(root, id, 'gate.decided', { gate: name, decision, by, comment });
+  return gate;
+}
+
+function block(root, run, reason) {
+  run.status = 'blocked';
+  run.reason = reason;
+  saveRun(root, run);
+  addEvent(root, run.id, 'run.blocked', { reason });
+  return run;
+}
+export { block as blockRun };
+
+export function startStage(root, run, id) {
+  const stage = stageOf(run, id);
+  stage.status = 'running';
+  stage.iterations += 1;
+  stage.red = 0;
+  stage.verdict = null;
+  stage.started = now();
+  stage.ended = null;
+  run.status = 'running';
+  run.reason = null;
+  saveRun(root, run);
+  addEvent(root, run.id, 'stage.start', { iteration: stage.iterations }, { stage: id });
+  return stage;
+}
+
+/** The reasons a stage may not be reported successful. These are checked in code, not by the agent. */
+function unmet(root, run, stage, cfg) {
+  if (stage.id === 'architect' && run.arch_needed === null) return 'record the decision first: run set arch_needed=true|false';
+  if (stage.id === 'architect' && run.arch_needed && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.architect)))
+    return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
+  if (stage.id === 'spec' && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
+  if (stage.id === 'implement' && run.gate?.status !== 'GREEN') return 'the last full gate run is not GREEN';
+  if (stage.id === 'implement' && diffLines(run, cfg) > cfg.limits.max_diff_lines)
+    return `diff has ${diffLines(run, cfg)} non-test lines, over limits.max_diff_lines=${cfg.limits.max_diff_lines}`;
+  if ((stage.id === 'verify' || stage.id === 'critique') && stage.verdict?.verdict !== 'ACCEPT')
+    return `no ACCEPT verdict recorded for ${stage.id}`;
+  if (stage.id === 'pr' && !run.pr) return 'record the PR first: run set pr=<url>';
+  if (stage.id === 'revise') {
+    if (run.gate?.status !== 'GREEN') return 'the last full gate run is not GREEN';
+    const verify = run.stages.find((x) => x.id === 'verify');
+    if (verify && verify.enabled !== false && verify.verdict?.verdict !== 'ACCEPT') return 'verify has not accepted the revised change';
+  }
+  return null;
+}
+
+export function endStage(root, run, id, { status = 'ok', note = '' } = {}) {
+  if (!['ok', 'fail', 'skipped'].includes(status)) throw new FactoryError('status must be ok, fail or skipped');
+  const cfg = loadConfig(root);
+  const stage = stageOf(run, id);
+  if (status === 'skipped' && ['implement', 'verify', 'pr'].includes(id)) throw new FactoryError(`${id} cannot be skipped by hand`);
+  if (status === 'ok') {
+    const why = unmet(root, run, stage, cfg);
+    if (why) throw new FactoryError(`cannot mark ${id} ok: ${why}`, 2);
+  }
+  stage.ended = now();
+  stage.note = note || stage.note;
+  addEvent(root, run.id, 'stage.end', { status, note }, { stage: id });
+
+  if (status === 'fail') {
+    const target = stage.loop?.on_reject;
+    const max = stage.loop?.max_iterations ?? 1;
+    stage.status = 'failed';
+    if (target && stage.iterations <= max) {
+      const from = run.stages.findIndex((s) => s.id === target);
+      const to = run.stages.indexOf(stage);
+      for (const s of run.stages.slice(from, to + 1)) if (s.status !== 'skipped') s.status = 'pending';
+      saveRun(root, run);
+      return run;
+    }
+    return block(root, run, target ? `max_iterations_exceeded at ${id}` : `stage ${id} failed: ${note || 'no reason given'}`);
+  }
+
+  if (status === 'ok' && needsHuman(stage, { root, run, cfg })) {
+    stage.status = 'gated';
+    requestGate(root, run, id);
+    run.status = 'awaiting_human';
+  } else {
+    stage.status = status;
+    if (id === 'pr' || id === 'revise') run.status = 'pr_open';
+  }
+  return saveRun(root, run);
+}
+
+/** Decides what happens next. The orchestrator follows this and never picks a stage itself. */
+export function nextAction(root, run) {
+  const cfg = loadConfig(root);
+  if (['blocked', 'failed'].includes(run.status)) return { action: 'halt', status: run.status, reason: run.reason };
+  if (run.status === 'done') return { action: 'done', status: run.status };
+
+  for (;;) {
+    const stage = run.stages.find((s) => {
+      if (['ok', 'skipped'].includes(s.status)) return false;
+      if (s.trigger && !s.triggered) return false;
+      return true;
+    });
+
+    if (!stage) {
+      if (!run.pr) return { action: 'halt', status: 'blocked', reason: 'pipeline ended without a PR' };
+      run.status = 'pr_open';
+      saveRun(root, run);
+      return { action: 'done', status: 'pr_open', pr: run.pr };
+    }
+
+    if (stage.status === 'gated') {
+      const gate = readGate(root, run.id, stage.id);
+      if (gate?.status === 'approved') {
+        stage.status = 'ok';
+        run.status = 'running';
+        saveRun(root, run);
+        continue;
+      }
+      if (gate?.status === 'rejected') {
+        stage.status = 'pending';
+        stage.feedback = gate.comment || 'rejected without a comment';
+        run.status = 'running';
+        saveRun(root, run);
+        continue;
+      }
+      return { action: 'await_gate', gate: stage.id, artifact: gate?.artifact, run_dir: runDir(root, run.id), unattended: run.unattended };
+    }
+
+    // Extra slices repeat implement → verify → critique before the PR.
+    if (stage.id === 'pr' && run.slice < run.slices) {
+      run.slice += 1;
+      for (const s of run.stages) if (['implement', 'verify', 'critique'].includes(s.id)) Object.assign(s, { status: 'pending', iterations: 0 });
+      saveRun(root, run);
+      continue;
+    }
+
+    const skip = stage.enabled === false ? 'disabled' : !evalCondition(stage.when, { root, run, cfg }) ? `when ${stage.when} is false` : null;
+    if (skip) {
+      stage.status = 'skipped';
+      stage.note = skip;
+      saveRun(root, run);
+      addEvent(root, run.id, 'stage.skipped', { reason: skip }, { stage: stage.id });
+      continue;
+    }
+
+    const tier = ['triage', 'spec', 'implement', 'revise'].includes(stage.id) ? 'fast' : 'deep';
+    return {
+      action: 'stage',
+      stage: stage.id,
+      skill: stage.skill,
+      agent: stage.agent || null,
+      model: stage.model || (stage.agent ? cfg.models[stage.model_tier || tier] : null),
+      iteration: stage.iterations + 1,
+      slice: run.slices > 1 ? `${run.slice}/${run.slices}` : undefined,
+      feedback: stage.feedback,
+      debate: stage.debate,
+      run: run.id,
+      run_dir: runDir(root, run.id),
+      worktree: run.worktree,
+      unattended: run.unattended,
+    };
+  }
+}
+
+/** Marks runs whose PR was merged or closed as done, so they leave the review queue. */
+export function syncRuns(root) {
+  for (const run of listRuns(root).filter((r) => r.status === 'pr_open' && /^https:\/\//.test(r.pr || ''))) {
+    const res = sh('gh', ['pr', 'view', run.pr, '--json', 'state,reviewDecision'], { cwd: root });
+    if (res.status !== 0) continue;
+    const data = JSON.parse(res.stdout);
+    run.review = data.reviewDecision || null;
+    if (data.state !== 'OPEN') {
+      run.status = 'done';
+      run.reason = data.state.toLowerCase();
+    }
+    saveRun(root, run);
+  }
+}
+
+export function checkStop(root, run = null, { sync = true } = {}) {
+  const cfg = loadConfig(root);
+  const reasons = [];
+  if (sync) syncRuns(root);
+  const queue = listRuns(root).filter((r) => r.status === 'pr_open' && r.id !== run?.id).length;
+  if (cfg.stop_conditions.includes('review_queue_full') && queue >= cfg.limits.review_queue_max)
+    reasons.push(`review_queue_full: ${queue} PR(s) await review, limit ${cfg.limits.review_queue_max}`);
+  if (run?.status === 'blocked') reasons.push(run.reason);
+  if (run && cfg.stop_conditions.includes('diff_too_large') && diffLines(run, cfg) > cfg.limits.max_diff_lines)
+    reasons.push(`diff_too_large: ${diffLines(run, cfg)} lines, limit ${cfg.limits.max_diff_lines}`);
+  if (run && cfg.stop_conditions.includes('protected_path_touched_without_approval')) {
+    const touched = changedFiles(root, run).filter((f) => matchAny(f, cfg.paths.protected) && !(run.approved_paths || []).includes(f));
+    if (touched.length) reasons.push(`protected_path_touched_without_approval: ${touched.join(', ')}`);
+  }
+  return reasons;
+}
+
+export function trigger(root, run, name) {
+  const stage = run.stages.find((s) => s.trigger === name);
+  if (!stage) throw new FactoryError(`no stage is triggered by ${name}`);
+  const max = stage.loop?.max_iterations ?? 1;
+  if (stage.iterations >= max) return block(root, run, `max_iterations_exceeded at ${stage.id}`);
+  stage.triggered = true;
+  stage.status = 'pending';
+  // The changes need fresh gates, a fresh revert-check and a fresh verdict.
+  run.gate = null;
+  run.revert_check = null;
+  for (const s of run.stages) if (s.id === 'verify' || s.id === 'critique') s.verdict = null;
+  run.status = 'running';
+  saveRun(root, run);
+  addEvent(root, run.id, 'stage.triggered', { trigger: name }, { stage: stage.id });
+  return run;
+}
