@@ -6,6 +6,7 @@ execution:
   mode: docker
 limits:
   review_queue_max: 3
+  max_diff_lines: 1200
 paths:
   protected:
     - LICENSE
