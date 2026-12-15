@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ledgerPath, readLedger, settleLedger } from '../lib/ledger.mjs';
 import { costDir, readSummary, refreshCost } from '../lib/cost.mjs';
-import { setup, addRun, patchRun, hook, msg, transcript, costPath, runPath, fxBasic, fxFastLong } from './cost-fixtures.mjs';
+import { setup, addRun, patchRun, hook, msg, at, toText, transcript,costPath, runPath, fxBasic, fxFastLong } from './cost-fixtures.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/factoryctl.mjs', import.meta.url));
 const S = 'claude-sonnet-5-5';
@@ -118,9 +118,25 @@ test('B-48 cost keeps a stored summary, force replaces', (t) => {
   const kept = cli(fx, 'cost', '--run', fx.id);
   assert.equal(kept.code, 0, kept.err);
   assert.match(kept.out, /kept the stored summary:/);
+  assert.ok(kept.out.split('\n').includes('kept the stored summary: a transcript file is no longer there; run cost --force to replace it'), kept.out);
   assert.match(kept.out, /refresh: kept/);
   assert.match(kept.out, /messages: 6/);
   assert.deepEqual(snap(fx, fx.id), before);
+
+  // a main transcript replaced by a shorter file: the rebuild is refused as a downgrade
+  const sh = fxBasic(t);
+  cli(sh, 'cost', '--run', sh.id);
+  fs.writeFileSync(sh.main, toText([msg('x', at('10:00:03'), S, [1, 1])]));
+  const shBefore = snap(sh, sh.id);
+  const refused = cli(sh, 'cost', '--run', sh.id);
+  assert.equal(refused.code, 0, refused.err);
+  assert.ok(refused.out.split('\n').includes('kept the stored summary: the new scan found fewer messages or transcripts than the stored one; run cost --force to replace it'), refused.out);
+  assert.match(refused.out, /refresh: kept/);
+  assert.match(refused.out, /messages: 6/);
+  assert.deepEqual(snap(sh, sh.id), shBefore);
+  assert.equal(cli(sh, 'cost', '--run', sh.id, '--force').code, 0);
+  assert.equal(readSummary(sh.root, sh.id).messages, 3);
+
   const forced = cli(fx, 'cost', '--run', fx.id, '--force');
   assert.equal(forced.code, 0, forced.err);
   assert.equal(readSummary(fx.root, fx.id).coverage, 'partial');
@@ -206,21 +222,39 @@ test('B-53 report --reprice recomputes, the default stays frozen', (t) => {
   patchRun(fx.root, fx.id, { status: 'done' });
   refreshAll(fx, fx.id);
   settleLedger(fx.root, { claudeDir: fx.claudeDir });
+  // the line was frozen on an earlier price date than today's table
+  fs.writeFileSync(ledgerPath(fx.root), read(ledgerPath(fx.root)).replace('"as_of":"2026-11-03"', '"as_of":"2026-10-01"'));
   const yaml = path.join(fx.root, '.factory', 'factory.yaml');
   fs.appendFileSync(yaml, 'pricing:\n  models:\n    claude-opus-5-5: { input: 10 }\n');
   const ledger = read(ledgerPath(fx.root));
+  assert.ok(ledger.includes('"as_of":"2026-10-01"'));
   const frozen = json(cli(fx, 'report', '--json'));
   assert.equal(frozen.repriced, false);
   assert.equal(frozen.runs[0].usd, 0.2318);
-  assert.equal(frozen.runs[0].as_of, '2026-11-03');
+  assert.equal(frozen.runs[0].as_of, '2026-10-01');
   const re = json(cli(fx, 'report', '--json', '--reprice'));
   assert.equal(re.repriced, true);
-  assert.equal(re.runs[0].repriced, true);
+  assert.ok(!('repriced' in re.runs[0]));
+  assert.deepEqual(Object.keys(re.runs[0]), ['run', 'task', 'status', 'settled', 'created', 'coverage', 'messages', 'usd', 'unpriced', 'as_of']);
   assert.equal(re.runs[0].usd, 0.4958); // opus: 0.2304 doubled for fast, haiku long bucket: 0.035
   assert.equal(re.runs[0].as_of, '2026-11-03');
   assert.equal(re.totals.usd, 0.4958);
   assert.match(cli(fx, 'report', '--reprice').out, /^cost report \(prices as of 2026-11-03, repriced\)/);
   assert.equal(read(ledgerPath(fx.root)), ledger);
+});
+
+test('B-50 report tolerates a ledger line without a task', (t) => {
+  const fx = threeRuns(t);
+  const lines = read(ledgerPath(fx.root)).trimEnd().split('\n').map((l) => JSON.parse(l));
+  delete lines[0].task;
+  lines[1].task = 7;
+  fs.writeFileSync(ledgerPath(fx.root), lines.map((l) => JSON.stringify(l) + '\n').join(''));
+  const text = cli(fx, 'report');
+  assert.equal(text.code, 0, text.err);
+  assert.match(text.out, /total: 3 runs/);
+  const j = json(cli(fx, 'report', '--json'));
+  assert.equal(j.totals.runs, 3);
+  assert.ok(j.runs.every((r) => typeof r.task === 'string'));
 });
 
 test('B-54 report with nothing recorded', (t) => {

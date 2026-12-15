@@ -161,7 +161,8 @@ function unchanged(root, run, ctx) {
   let s = null;
   try { s = readSummary(root, run.id); } catch { /* corrupt: do the full path */ }
   // 'kept' when a transcript of the state has vanished: its records stay, and nothing else is new
-  return s && { status: vanished(st, ctx).length ? 'kept' : 'unchanged', run: run.id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: 0, added: 0 };
+  const gone = vanished(st, ctx).length > 0;
+  return s && { status: gone ? 'kept' : 'unchanged', ...(gone && { reason: 'missing_transcript' }), run: run.id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: 0, added: 0 };
 }
 
 /** State entries whose transcript is no longer discovered. They keep their entry and their records. */
@@ -328,8 +329,8 @@ function refreshLocked(root, run, ctx, force) {
 
   let old = null;
   try { old = readSummary(root, id); } catch { /* a corrupt summary is replaced */ }
-  const result = (status, s) => ({ status, run: id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: bytes, added });
-  if (old && !force && rebuild && (summary.messages < old.messages || summary.transcripts < old.transcripts)) return result('kept', old);
+  const result = (status, s, reason) => ({ status, ...(reason && { reason }), run: id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: bytes, added });
+  if (old && !force && rebuild && (summary.messages < old.messages || summary.transcripts < old.transcripts)) return result('kept', old, 'downgrade');
 
   const recText = recs.map((r) => JSON.stringify(r) + '\n').join('');
   let wrote = false;
@@ -339,7 +340,7 @@ function refreshLocked(root, run, ctx, force) {
   else { summary.generated = now(); writeJson(at(root, id, 'summary.json'), summary); wrote = true; }
   const next = JSON.stringify({ version: 1, price_hash: ctx.hash, events_size: ctx.eventsSize, records_bytes: Buffer.byteLength(recText), records: recs.length, files }, null, 2) + '\n';
   if (text(at(root, id, 'state.json')) !== next) writeFile(at(root, id, 'state.json'), next);
-  return result(wrote ? 'updated' : missing.length ? 'kept' : 'unchanged', summary);
+  return wrote ? result('updated', summary) : missing.length ? result('kept', summary, 'missing_transcript') : result('unchanged', summary);
 }
 
 /**

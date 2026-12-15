@@ -349,6 +349,22 @@ test('B-27 no downgrade, force overrides', (t) => {
   assert.equal(refresh(fx).status, 'unchanged');
 });
 
+test('B-27 kept result carries a reason', (t) => {
+  const fx = fxBasic(t);
+  assert.equal(refresh(fx).reason, undefined);
+  fs.rmSync(fx.main);
+  const gone = refresh(fx);
+  assert.deepEqual([gone.status, gone.reason], ['kept', 'missing_transcript']);
+  assert.equal(refresh(fx).reason, 'missing_transcript');
+  fs.writeFileSync(fx.main, toText([msg('x', at('10:00:03'), S, [1, 1])]));
+  const shorter = refresh(fx);
+  assert.deepEqual([shorter.status, shorter.reason], ['kept', 'downgrade']);
+  fs.rmSync(fx.main);
+  const forced = refresh(fx, { force: true });
+  assert.equal(forced.status, 'updated');
+  assert.equal(forced.reason, undefined);
+});
+
 test('B-27b new messages in other files are still counted after a transcript vanished', (t) => {
   const fx = fxBasic(t);
   refresh(fx);

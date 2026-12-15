@@ -1,9 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { FactoryError, parseArgs, repoRoot, readJson, git, matchAny } from '../lib/util.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import * as runs from '../lib/run.mjs';
-import { costDir, readSummary, refreshCost } from '../lib/cost.mjs';
+import { readSummary, refreshCost } from '../lib/cost.mjs';
 import { settleLedger, reportData } from '../lib/ledger.mjs';
 import { runGates, revertCheck, recordVerdict, workdirOf } from '../lib/quality.mjs';
 import * as sandbox from '../lib/sandbox.mjs';
@@ -75,11 +74,6 @@ function costText(run, s, refresh) {
     ...notes(s),
     `refresh: ${refresh}`,
   ];
-}
-
-/** True when a transcript file listed in the run's cost state is gone (its records are kept). */
-function transcriptGone(root, id) {
-  try { return Object.keys(readJson(path.join(costDir(root, id), 'state.json')).files).some((p) => !fs.existsSync(p)); } catch { return false; }
 }
 
 function reportText(d) {
@@ -243,7 +237,7 @@ async function main(argv) {
       const summary = readSummary(root, res.run);
       if (flags.json) return print({ ...summary, refresh: res.status });
       const lines = costText(run(), summary, res.status);
-      if (res.status === 'kept') lines.push(`kept the stored summary: ${transcriptGone(root, res.run) ? 'a transcript file is no longer there' : 'the new scan found fewer messages or transcripts than the stored one'}; run cost --force to replace it`);
+      if (res.status === 'kept') lines.push(`kept the stored summary: ${res.reason === 'missing_transcript' ? 'a transcript file is no longer there' : 'the new scan found fewer messages or transcripts than the stored one'}; run cost --force to replace it`);
       return print(lines.join('\n'));
     }
 

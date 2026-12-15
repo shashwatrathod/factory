@@ -114,7 +114,7 @@ export function reportData(root, { since = null, reprice = false } = {}) {
     as_of: table.as_of,
     repriced: reprice,
     since,
-    runs: rows.map((r) => Object.fromEntries([...keys, ...(reprice ? ['repriced'] : [])].map((k) => [k, r[k]]))),
+    runs: rows.map((r) => ({ ...Object.fromEntries(keys.map((k) => [k, r[k]])), task: typeof r.task === 'string' ? r.task : '' })),
     totals: {
       runs: rows.length,
       settled: rows.filter((r) => r.settled).length,
