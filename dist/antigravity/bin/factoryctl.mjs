@@ -7653,7 +7653,7 @@ var HUMAN_OWNED = ["docs/factory/CHARTER.md", ".factory/factory.yaml"];
 function diffLines(run, cfg) {
   if (!run.worktree || !fs3.existsSync(run.worktree)) return 0;
   const exclude = [...cfg.paths.tests, ...cfg.paths.generated, "docs/factory/decisions/**"];
-  const out = git(run.worktree, ["diff", "--numstat", run.base], { allowFail: true }) || "";
+  const out = git(run.worktree, ["diff", "--numstat", run.slice_base || run.base], { allowFail: true }) || "";
   return out.split("\n").filter(Boolean).reduce((sum2, line) => {
     const [add, del, file] = line.split("	");
     return matchAny(file, exclude) ? sum2 : sum2 + (Number(add) || 0) + (Number(del) || 0);
@@ -7836,6 +7836,7 @@ function nextAction(root, run) {
     }
     if (stage.id === "pr" && run.slice < run.slices) {
       run.slice += 1;
+      run.slice_base = run.worktree && git(run.worktree, ["rev-parse", "HEAD"], { allowFail: true }) || run.slice_base || run.base;
       for (const s of run.stages) if (["implement", "verify", "critique"].includes(s.id)) Object.assign(s, { status: "pending", iterations: 0 });
       saveRun(root, run);
       continue;

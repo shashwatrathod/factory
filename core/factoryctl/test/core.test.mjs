@@ -355,3 +355,40 @@ test('run details keep agents and verdicts older than the event window', (t) => 
   assert.equal(d.agents.length, 1);
   assert.equal(d.history.length, 1);
 });
+
+test('the diff limit counts each slice from where the previous one ended', (t) => {
+  const root = repo(t, 'limits: { max_diff_lines: 8 }\n');
+  const run = runs.newRun(root, { task: 'feature', arch: false });
+  pass(root, run, 'triage');
+  pass(root, run, 'architect');
+  write(runs.runDir(root, run.id), 'spec/SPEC.md', 'spec');
+  pass(root, run, 'spec');
+  claim(root, run);
+  run.slices = 2;
+  const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n';
+  runs.startStage(root, run, 'implement');
+  write(run.worktree, 'test/need.txt', 'x');
+  write(run.worktree, 'src/feature.txt', lines(6));
+  assert.equal(runGates(root, 'full', run, { echo: false }).status, 'GREEN');
+  runs.endStage(root, run, 'implement');
+  runs.startStage(root, run, 'verify');
+  assert.equal(revertCheck(root, run).result, 'PASS');
+  recordVerdict(root, run, 'verify', 'ACCEPT', 'ok');
+  runs.endStage(root, run, 'verify');
+  git(run.worktree, 'add', '-A');
+  git(run.worktree, 'commit', '-qm', 'slice 1');
+
+  assert.equal(runs.nextAction(root, run).stage, 'implement');
+  assert.equal(run.slice, 2);
+  write(run.worktree, 'src/second.txt', lines(6));
+  git(run.worktree, 'add', '-A'); // the count sees tracked and staged files, as it always did
+  assert.equal(runs.diffLines(run, loadConfig(root)), 6);
+  assert.equal(runGates(root, 'full', run, { echo: false }).status, 'GREEN');
+  runs.endStage(root, run, 'implement'); // 12 lines in all, 6 in this slice, limit 8
+
+  write(run.worktree, 'src/third.txt', lines(6));
+  git(run.worktree, 'add', '-A');
+  assert.equal(runs.diffLines(run, loadConfig(root)), 12);
+  runGates(root, 'full', run, { echo: false });
+  assert.throws(() => runs.endStage(root, run, 'implement'), /over limits.max_diff_lines=8/);
+});
