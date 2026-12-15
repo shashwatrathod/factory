@@ -27,11 +27,17 @@ export const costPath = (root, id, name) => runPath(root, id, 'cost', name);
 export const ev = (ts, type, extra = {}, data = {}) => ({ ts, type, ...extra, data });
 export const hook = (ts, type, session, extra = {}) => ev(ts, `hook.${type}`, extra, { session });
 
-export function addRun(root, { id, created = CREATED, status = 'running', task = 'a task', events = [] }) {
+export function addRun(root, { id, created = CREATED, status = 'running', task = 'a task', events = [], stages = [], extra = {} }) {
   fs.mkdirSync(runPath(root, id), { recursive: true });
-  fs.writeFileSync(runPath(root, id, 'run.json'), JSON.stringify({ id, task, status, created, stages: [] }, null, 2));
+  fs.writeFileSync(runPath(root, id, 'run.json'), JSON.stringify({ id, task, status, created, stages, ...extra }, null, 2));
   fs.writeFileSync(runPath(root, id, 'events.jsonl'), '');
   appendEvents(root, id, [ev(created, 'run.created', {}, { task }), ...events]);
+}
+
+/** Changes fields of a stored run.json, for example `{ status: 'done' }`. */
+export function patchRun(root, id, fields) {
+  const file = runPath(root, id, 'run.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...fields }, null, 2));
 }
 
 export function appendEvents(root, id, events) {
