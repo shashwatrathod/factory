@@ -5,4 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 exec claude -p "/factory:run --next --unattended" \
   --permission-mode acceptEdits \
-  --allowedTools "Bash,Read,Grep,Glob,Edit,Write,Agent,Skill"
+  --allowedTools "Bash(node:*),Bash(git:*),Bash(gh:*),Read,Grep,Glob,Edit,Write,Agent,Skill"

@@ -16,7 +16,7 @@ const defaultBranches = (cwd) => {
  * Returns a reason to block a shell command, or null. This is a guardrail against mistakes,
  * not a security boundary: branch protection on the remote is what actually enforces merges.
  */
-export function guardCommand(command, { cwd, unattended = false } = {}) {
+export function guardCommand(command, { cwd } = {}) {
   const segments = command.split(/&&|\|\||;|\n|\|/).map((s) => s.trim()).filter(Boolean);
   const current = () => git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true });
   for (const seg of segments) {
@@ -37,8 +37,16 @@ export function guardCommand(command, { cwd, unattended = false } = {}) {
     const writes = /(>|\btee\b|\bsed\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|writeFile)/.test(seg);
     if (writes && PROTECTED.some((p) => seg.includes(p))) return 'the charter and factory config are human-owned';
     if (writes && STATE_FILES.test(seg)) return 'run state is changed only through factoryctl';
-    if (unattended && /factoryctl(\.mjs)?["']?\s+gate\s+decide/.test(seg)) return 'an unattended run cannot approve its own gate';
   }
+  return null;
+}
+
+/** Commands that record a human's decision. */
+export function humanDecision(command) {
+  if (!/factoryctl/.test(command)) return null;
+  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return 'approve this gate';
+  if (/\brun\s+retry\b/.test(command)) return 'want to retry this blocked run';
+  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(command)) return 'allow changes to these protected paths';
   return null;
 }
 
@@ -71,7 +79,7 @@ export function handleHook(event, payload, harness = 'claude') {
   if (event === 'PreToolUse') {
     const shell = tool === 'Bash' || tool === 'run_command';
     let reason = null;
-    if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd, unattended: run?.unattended });
+    if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd });
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
       const cfg = loadConfig(root);
@@ -79,9 +87,10 @@ export function handleHook(event, payload, harness = 'claude') {
       if (cfg.execution.enforce && cfg.execution.mode !== 'host' && !command.includes('factoryctl') && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = 'run tests in the sandbox: factoryctl sandbox exec -- <command>';
     }
-    // Approving a gate is the human's decision, so the harness asks them to confirm it.
-    if (!reason && shell && command && /factoryctl(\.mjs)?["']?\s+gate\s+decide\b.*\bapprove\b/.test(command)) {
-      const why = 'factory: confirm that YOU approve this gate';
+    const decision = !reason && shell && command ? humanDecision(command) : null;
+    if (decision && run?.unattended) reason = 'an unattended run cannot make a decision that belongs to a human';
+    else if (decision) {
+      const why = `factory: confirm that YOU ${decision}`;
       return ag
         ? { stdout: JSON.stringify({ decision: 'force_ask', reason: why }), stderr: '', code: 0 }
         : { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: why } }), stderr: '', code: 0 };

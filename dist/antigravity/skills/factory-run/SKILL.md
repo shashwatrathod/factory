@@ -7,7 +7,8 @@ description: Run one task or GitHub issue through the software factory pipeline,
 
 You orchestrate. `factoryctl` owns the state and decides the next stage; agents do the stage work.
 
-Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"` (written `factoryctl` below).
+Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"` (written `factoryctl` below). Write that command out in full each time;
+do not put the path in a shell variable.
 
 Arguments: `$ARGUMENTS`
 

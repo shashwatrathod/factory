@@ -170,7 +170,6 @@ test('the guard blocks merges, force pushes and edits to human-owned files', (t)
     assert.equal(guardCommand(command, { cwd: root }), null, command);
   }
   assert.ok(guardPath(path.join(root, 'docs/factory/CHARTER.md'), root));
-  assert.ok(guardCommand('node factoryctl.mjs gate decide spec approve', { cwd: root, unattended: true }));
 });
 
 test('hooks answer in each harness format and stay silent outside factory repos', (t) => {
@@ -217,4 +216,20 @@ test('dashboard requires its token and confines artifacts to the run', async (t)
   const ok = await fetch(url, { method: 'POST', headers, body: '{"decision":"approve","comment":"yes"}' });
   assert.equal((await ok.json()).gate.by, 'dashboard');
   assert.equal(runs.readGate(root, run.id, 'spec').status, 'approved');
+});
+
+test('a blocked run moves only through retry, and human decisions are never silent', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'x', arch: false });
+  runs.blockRun(root, run, 'max_iterations_exceeded');
+  assert.throws(() => runs.startStage(root, run, 'implement'), /blocked/);
+  assert.equal(runs.retry(root, run).status, 'running');
+
+  const hook = (command) => handleHook('PreToolUse', { cwd: root, tool_name: 'Bash', tool_input: { command } });
+  for (const command of ['F=/p/factoryctl.mjs; node "$F" gate decide spec approve', 'node factoryctl.mjs run retry', 'node factoryctl.mjs run set approved_paths=a']) {
+    assert.match(hook(command).stdout, /"ask"/, command);
+  }
+  run.unattended = true;
+  runs.saveRun(root, run);
+  assert.equal(hook('node factoryctl.mjs gate decide spec approve').code, 2);
 });

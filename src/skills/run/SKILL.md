@@ -6,7 +6,8 @@ manual: true
 ---
 You orchestrate. `factoryctl` owns the state and decides the next stage; agents do the stage work.
 
-Run factoryctl as: `{{CTL}}` (written `factoryctl` below).
+Run factoryctl as: `{{CTL}}` (written `factoryctl` below). Write that command out in full each time;
+do not put the path in a shell variable.
 
 Arguments: `$ARGUMENTS`
 

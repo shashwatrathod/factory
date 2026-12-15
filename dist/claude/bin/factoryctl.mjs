@@ -7689,8 +7689,20 @@ function block(root, run, reason) {
   addEvent(root, run.id, "run.blocked", { reason });
   return run;
 }
+function refuseIfBlocked(run) {
+  if (run.status === "blocked") throw new FactoryError(`run is blocked (${run.reason}); only \`run retry\` can continue it`, 2);
+}
+function retry(root, run) {
+  if (run.status !== "blocked") throw new FactoryError(`run is ${run.status}, not blocked`);
+  for (const s of run.stages) if (["failed", "running"].includes(s.status)) Object.assign(s, { status: "pending", iterations: 0, red: 0, verdict: null });
+  addEvent(root, run.id, "run.retried", { was: run.reason });
+  run.status = "running";
+  run.reason = null;
+  return saveRun(root, run);
+}
 function startStage(root, run, id) {
   const stage = stageOf(run, id);
+  refuseIfBlocked(run);
   stage.status = "running";
   stage.iterations += 1;
   stage.red = 0;
@@ -7727,6 +7739,7 @@ function endStage(root, run, id, { status = "ok", note = "" } = {}) {
   const stage = stageOf(run, id);
   if (status === "skipped" && ["implement", "verify", "pr"].includes(id)) throw new FactoryError(`${id} cannot be skipped by hand`);
   if (status === "ok") {
+    refuseIfBlocked(run);
     const why = unmet(root, run, stage, cfg);
     if (why) throw new FactoryError(`cannot mark ${id} ok: ${why}`, 2);
   }
@@ -8220,7 +8233,7 @@ var defaultBranches = (cwd) => {
   const head = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { allowFail: true });
   return [...new Set(["main", "master", head?.replace(/^origin\//, "")].filter(Boolean))];
 };
-function guardCommand(command, { cwd, unattended = false } = {}) {
+function guardCommand(command, { cwd } = {}) {
   const segments = command.split(/&&|\|\||;|\n|\|/).map((s) => s.trim()).filter(Boolean);
   const current = () => git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"], { allowFail: true });
   for (const seg of segments) {
@@ -8241,8 +8254,14 @@ function guardCommand(command, { cwd, unattended = false } = {}) {
     const writes = /(>|\btee\b|\bsed\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|writeFile)/.test(seg);
     if (writes && PROTECTED.some((p) => seg.includes(p))) return "the charter and factory config are human-owned";
     if (writes && STATE_FILES.test(seg)) return "run state is changed only through factoryctl";
-    if (unattended && /factoryctl(\.mjs)?["']?\s+gate\s+decide/.test(seg)) return "an unattended run cannot approve its own gate";
   }
+  return null;
+}
+function humanDecision(command) {
+  if (!/factoryctl/.test(command)) return null;
+  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return "approve this gate";
+  if (/\brun\s+retry\b/.test(command)) return "want to retry this blocked run";
+  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(command)) return "allow changes to these protected paths";
   return null;
 }
 function guardPath(file, root) {
@@ -8271,7 +8290,7 @@ function handleHook(event, payload, harness = "claude") {
   if (event === "PreToolUse") {
     const shell = tool === "Bash" || tool === "run_command";
     let reason = null;
-    if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd, unattended: run?.unattended });
+    if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd });
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
       const cfg = loadConfig(root);
@@ -8279,8 +8298,10 @@ function handleHook(event, payload, harness = "claude") {
       if (cfg.execution.enforce && cfg.execution.mode !== "host" && !command.includes("factoryctl") && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = "run tests in the sandbox: factoryctl sandbox exec -- <command>";
     }
-    if (!reason && shell && command && /factoryctl(\.mjs)?["']?\s+gate\s+decide\b.*\bapprove\b/.test(command)) {
-      const why = "factory: confirm that YOU approve this gate";
+    const decision = !reason && shell && command ? humanDecision(command) : null;
+    if (decision && run?.unattended) reason = "an unattended run cannot make a decision that belongs to a human";
+    else if (decision) {
+      const why = `factory: confirm that YOU ${decision}`;
       return ag ? { stdout: JSON.stringify({ decision: "force_ask", reason: why }), stderr: "", code: 0 } : { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: why } }), stderr: "", code: 0 };
     }
     if (reason) {
@@ -8710,6 +8731,7 @@ var HELP = `factoryctl: state, gates and sandbox for the software factory
   init-scan | init-write --answers <file|json> | labels create | doctor
   run new (--task <text> | --issue <n>) [--unattended] [--arch|--no-arch]
   run next | show | list | use <id> | park | sync | trigger <name> | block <reason>
+  run retry                           continue a blocked run (a human confirms)
   run stage start|end <stage> [--status ok|fail|skipped] [--note <text>]
   run set key=value ...               arch_needed, slices, pr, approved_paths
   check-stop
@@ -8819,6 +8841,10 @@ async function main(argv) {
       if (sub === "next") return print(nextAction(root, run()));
       if (sub === "trigger") return print(nextAction(root, trigger(root, run(), more[0])));
       if (sub === "block") return print(block(root, run(), more.join(" ") || "blocked"));
+      if (sub === "retry") {
+        const r = retry(root, run());
+        return print(nextAction(root, r));
+      }
       if (sub === "park") {
         const r = run();
         r.status = "awaiting_human";

@@ -135,6 +135,7 @@ for (const name of Object.keys(HARNESS)) {
   agents(name, out);
   hooks(name, out);
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE'));
+  fs.copyFileSync(path.join(root, 'src', 'README.plugin.md'), path.join(out, 'README.md'));
 }
 
 const { name, displayName, version, description, author, license, keywords, suggestedPrompts, marketplace } = meta;

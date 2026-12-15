@@ -205,7 +205,7 @@ function renderDetail() {
   const d = state.detail;
   if (!d) return;
   const facts = [d.id, d.branch, `arch needed: ${d.arch_needed ?? 'undecided'}`, d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, d.unattended ? 'unattended' : null];
-  $('detail').replaceChildren(
+  $('detail').replaceChildren(...[
     el('h2', {}, d.issue ? `#${d.issue} ` : '', d.task),
     el('p', { class: 'meta' }, chip(d.status), ' ', facts.filter(Boolean).join(' · ')),
     d.reason ? el('p', { class: 'banner' }, d.reason) : null,
@@ -214,7 +214,8 @@ function renderDetail() {
       el('span', {}, s.status === 'gated' ? 'your approval' : s.status),
       s.iterations > 1 ? el('small', {}, `×${s.iterations}`) : null))),
     el('nav', { class: 'row' }, Object.keys(TABS).map((t) => el('button', { class: t === state.tab ? 'tab on' : 'tab', onclick: () => { state.tab = t; renderDetail(); } }, t))),
-    TABS[state.tab](d));
+    TABS[state.tab](d),
+  ].filter(Boolean));
 }
 
 async function select(id, artifact) {

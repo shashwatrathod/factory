@@ -6,7 +6,8 @@ argument-hint: "<task text> | #<issue> | --next  [--unattended] [--arch|--no-arc
 ---
 You orchestrate. `factoryctl` owns the state and decides the next stage; agents do the stage work.
 
-Run factoryctl as: `node "${CLAUDE_PLUGIN_ROOT}/bin/factoryctl.mjs"` (written `factoryctl` below).
+Run factoryctl as: `node "${CLAUDE_PLUGIN_ROOT}/bin/factoryctl.mjs"` (written `factoryctl` below). Write that command out in full each time;
+do not put the path in a shell variable.
 
 Arguments: `$ARGUMENTS`
 

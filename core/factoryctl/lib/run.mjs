@@ -167,8 +167,23 @@ function block(root, run, reason) {
 }
 export { block as blockRun };
 
+function refuseIfBlocked(run) {
+  if (run.status === 'blocked') throw new FactoryError(`run is blocked (${run.reason}); only \`run retry\` can continue it`, 2);
+}
+
+/** Clears a block once the user has fixed its cause. The failed stage starts over. */
+export function retry(root, run) {
+  if (run.status !== 'blocked') throw new FactoryError(`run is ${run.status}, not blocked`);
+  for (const s of run.stages) if (['failed', 'running'].includes(s.status)) Object.assign(s, { status: 'pending', iterations: 0, red: 0, verdict: null });
+  addEvent(root, run.id, 'run.retried', { was: run.reason });
+  run.status = 'running';
+  run.reason = null;
+  return saveRun(root, run);
+}
+
 export function startStage(root, run, id) {
   const stage = stageOf(run, id);
+  refuseIfBlocked(run);
   stage.status = 'running';
   stage.iterations += 1;
   stage.red = 0;
@@ -208,6 +223,7 @@ export function endStage(root, run, id, { status = 'ok', note = '' } = {}) {
   const stage = stageOf(run, id);
   if (status === 'skipped' && ['implement', 'verify', 'pr'].includes(id)) throw new FactoryError(`${id} cannot be skipped by hand`);
   if (status === 'ok') {
+    refuseIfBlocked(run);
     const why = unmet(root, run, stage, cfg);
     if (why) throw new FactoryError(`cannot mark ${id} ok: ${why}`, 2);
   }

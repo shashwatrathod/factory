@@ -15,6 +15,7 @@ const HELP = `factoryctl: state, gates and sandbox for the software factory
   init-scan | init-write --answers <file|json> | labels create | doctor
   run new (--task <text> | --issue <n>) [--unattended] [--arch|--no-arch]
   run next | show | list | use <id> | park | sync | trigger <name> | block <reason>
+  run retry                           continue a blocked run (a human confirms)
   run stage start|end <stage> [--status ok|fail|skipped] [--note <text>]
   run set key=value ...               arch_needed, slices, pr, approved_paths
   check-stop
@@ -124,6 +125,7 @@ async function main(argv) {
       if (sub === 'next') return print(runs.nextAction(root, run()));
       if (sub === 'trigger') return print(runs.nextAction(root, runs.trigger(root, run(), more[0])));
       if (sub === 'block') return print(runs.blockRun(root, run(), more.join(' ') || 'blocked'));
+      if (sub === 'retry') { const r = runs.retry(root, run()); return print(runs.nextAction(root, r)); }
       if (sub === 'park') {
         const r = run();
         r.status = 'awaiting_human';

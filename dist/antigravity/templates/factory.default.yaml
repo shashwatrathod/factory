@@ -63,7 +63,7 @@ dashboard:
     - --permission-mode
     - acceptEdits
     - --allowedTools
-    - "Bash,Read,Grep,Glob,Edit,Write,Agent,Skill"
+    - "Bash(node:*),Bash(git:*),Bash(gh:*),Read,Grep,Glob,Edit,Write,Agent,Skill"
 pipeline:
   - { id: triage, skill: triage, agent: factory-triager }
   - { id: architect, skill: architect, agent: factory-architect, debate: { proposers: 3, rounds: 2 }, gate: { human_if: [arch_needed] } }

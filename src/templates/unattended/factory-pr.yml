@@ -34,4 +34,4 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           claude -p "/factory:revise --pr $PR --unattended" \
-            --permission-mode acceptEdits --allowedTools "Bash,Read,Grep,Glob,Edit,Write,Agent,Skill"
+            --permission-mode acceptEdits --allowedTools "Bash(node:*),Bash(git:*),Bash(gh:*),Read,Grep,Glob,Edit,Write,Agent,Skill"
