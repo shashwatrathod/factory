@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(docs/factory/CHARTER.md)",
+      "Edit(.factory/factory.yaml)",
+      "Bash(gh pr merge:*)"
+    ]
+  }
+}

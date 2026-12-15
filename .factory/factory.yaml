@@ -1,0 +1,40 @@
+# Factory configuration for this repository. Human-owned: agents do not edit it.
+# Only overrides are needed; see the plugin docs/CONFIG.md for every key.
+version: 1
+tier: greenfield
+execution:
+  mode: docker
+limits:
+  review_queue_max: 3
+paths:
+  protected:
+    - LICENSE
+    - package-lock.json
+  load_bearing:
+    - core/factoryctl/lib/run.mjs
+    - core/factoryctl/lib/hook.mjs
+    - core/factoryctl/lib/quality.mjs
+    - core/factoryctl/lib/claim.mjs
+  tests:
+    - core/factoryctl/test
+    - tests
+  generated:
+    - dist/**
+    - package-lock.json
+gates:
+  required:
+    - types
+    - test
+    - build
+  commands:
+    types: 'for f in core/factoryctl/lib/*.mjs core/factoryctl/bin/*.mjs core/factoryctl/dashboard/*.js scripts/*.mjs; do node --check "$f" || exit 1; done'
+    lint: ""
+    test: npm test
+    build: npm run build
+    audit: npm audit --audit-level=high
+sandbox:
+  deps_command: npm ci
+  cache_paths:
+    - /workspace/node_modules
+    - /root/.npm
+  env: {}

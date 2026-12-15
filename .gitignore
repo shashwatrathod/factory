@@ -1,2 +1,8 @@
 node_modules/
 .DS_Store
+.factory/runs/
+.factory/worktrees/
+.factory/cache/
+.factory/current
+.factory/dashboard.json
+.factory/ledger.jsonl
