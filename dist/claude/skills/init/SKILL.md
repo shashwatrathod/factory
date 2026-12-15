@@ -32,3 +32,14 @@ Run factoryctl as: `node "${CLAUDE_PLUGIN_ROOT}/bin/factoryctl.mjs"`.
 7. `factoryctl doctor`. Recommend branch protection on the default branch: that, not this plugin, is
    what guarantees nothing merges without a human.
 8. Ask whether to commit the new files. Commit only if they say yes.
+
+## Using tools without stalling the human
+
+A shell command can stop the whole run to ask the user for permission. Keep that rare.
+
+- Read and search files with your file tools, not with `cat`, `grep` or shell loops.
+- One plain command per call: no shell variables, loops, heredocs or `cd … &&`. Use `git -C <dir>`.
+- Write the factoryctl command out in full every time.
+- Create and change files with your edit tools, not with redirects or scripts.
+- Experiment only when a decision depends on the answer: one script, run once, inside the sandbox.
+

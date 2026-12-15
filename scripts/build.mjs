@@ -54,6 +54,7 @@ function render(text, name) {
   const h = HARNESS[name];
   return text
     .replace(/<!-- harness:(\w+) -->\n([\s\S]*?)<!-- \/harness -->\n/g, (_, which, body) => (which === name ? body : ''))
+    .replaceAll('{{TOOL_USE}}', fs.readFileSync(src('shared', 'tool-use.md'), 'utf8'))
     .replaceAll('{{CTL}}', h.ctl)
     .replaceAll('{{SPAWNER}}', h.spawner)
     .replaceAll('{{STAGE_SKILL}}', h.stageSkill)

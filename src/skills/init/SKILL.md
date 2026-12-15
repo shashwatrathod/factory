@@ -32,3 +32,5 @@ Run factoryctl as: `{{CTL}}`.
 7. `factoryctl doctor`. Recommend branch protection on the default branch: that, not this plugin, is
    what guarantees nothing merges without a human.
 8. Ask whether to commit the new files. Commit only if they say yes.
+
+{{TOOL_USE}}
