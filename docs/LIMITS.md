@@ -22,3 +22,9 @@
 - **Follow-up work is not tracked.** Bugs deferred during a run appear in the spec and PR text only.
 - **Not yet exercised with live agents:** GitHub issues and PRs, unattended runs, GitHub Actions and
   any Antigravity pipeline. Attended Claude Code runs on a Node project have been.
+- **Cost figures are estimates and can be low.** `factoryctl cost` prices the tokens found in Claude Code's
+  transcripts at list prices. Checked on two finished runs, it came out 23% and 4% below Claude Code's own
+  session totals. Part of the gap is subagents that logged a stop event but left no transcript on disk;
+  those runs show `coverage: partial`. The last messages of the orchestrator are not counted until
+  another event arrives in the run. Antigravity writes no transcripts, so it has no cost data. On a
+  subscription the figure shows relative spend, not what you are billed.
