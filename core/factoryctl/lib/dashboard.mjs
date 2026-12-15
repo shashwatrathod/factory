@@ -7,6 +7,8 @@ import { assetDir, writeJson } from './util.mjs';
 import { loadConfig } from './config.mjs';
 import { addEvent, decideGate, listRuns, loadRun, readGate, runDir, runsDir } from './run.mjs';
 import { containers } from './sandbox.mjs';
+import { readSummary } from './cost.mjs';
+import { readLedger } from './ledger.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const TEXT = /\.(md|json|jsonl|log|txt)$/;
@@ -61,6 +63,32 @@ export function agentRows(events) {
 
 const gates = (root, run) => run.stages.map((s) => readGate(root, run.id, s.id)).filter(Boolean);
 
+/** The stored cost summary shaped by `shape`, null when there is none, `{ error }` when it cannot be read. Never parses a transcript. */
+function costOf(root, id, shape) {
+  try {
+    const s = readSummary(root, id);
+    return s ? shape(s) : null;
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+const brief = (s) => ({ usd: s.usd, messages: s.messages, coverage: s.coverage, as_of: s.as_of, unpriced: s.unpriced, generated: s.generated });
+const full = (s) => ({
+  summary: { ...brief(s), problems: s.problems, tokens: s.tokens, transcripts: s.transcripts, skipped_lines: s.skipped_lines },
+  by_stage: s.by_stage, by_agent: s.by_agent, by_model: s.by_model, coverage: s.coverage,
+});
+
+function ledgerTotal(root) {
+  try {
+    const { lines } = readLedger(root);
+    const usd = lines.reduce((sum, l) => sum + (typeof l.usd === 'number' ? l.usd : 0), 0);
+    return { runs: lines.length, usd: Math.round(usd * 1e6) / 1e6 };
+  } catch (e) {
+    return { runs: null, usd: null, error: e.message };
+  }
+}
+
 function overview(root) {
   let cfg = null;
   let error = null;
@@ -69,7 +97,8 @@ function overview(root) {
     repo: path.basename(root),
     error,
     review_queue_max: cfg?.limits.review_queue_max ?? null,
-    runs: listRuns(root).map((r) => ({ ...r, gates: gates(root, r) })),
+    runs: listRuns(root).map((r) => ({ ...r, gates: gates(root, r), cost: costOf(root, r.id, brief) })),
+    ledger: ledgerTotal(root),
   };
 }
 
@@ -82,7 +111,7 @@ export function detail(root, id) {
     .sort((a, b) => a.ts.localeCompare(b.ts));
   const all = events(root, id, 0);
   const history = all.filter((e) => e.type === 'verdict');
-  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !f.startsWith('templates/')) };
+  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full) };
 }
 
 /** After a decision on an unattended run, nothing is waiting, so start a headless session. */

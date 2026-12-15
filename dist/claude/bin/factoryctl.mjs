@@ -7643,9 +7643,9 @@ function fingerprint(root, run) {
   if (!run.worktree || !fs3.existsSync(run.worktree)) return null;
   const hash = crypto.createHash("sha256");
   for (const file of changedFiles(root, run).sort()) {
-    const full = path3.join(run.worktree, file);
+    const full2 = path3.join(run.worktree, file);
     hash.update(`${file}\0`);
-    hash.update(fs3.existsSync(full) && fs3.statSync(full).isFile() ? fs3.readFileSync(full) : "deleted");
+    hash.update(fs3.existsSync(full2) && fs3.statSync(full2).isFile() ? fs3.readFileSync(full2) : "deleted");
   }
   return hash.digest("hex");
 }
@@ -9225,7 +9225,7 @@ function write(root, answers = {}) {
   createOrPropose(root, "docs/factory/decisions/.gitkeep", "", report);
   upsertBlock(root, "AGENTS.md", fill(template("agents-section.md"), { tier }), report);
   if (!/^@AGENTS\.md$/m.test(read(root, "CLAUDE.md"))) appendLines(root, "CLAUDE.md", ["@AGENTS.md"], report);
-  appendLines(root, ".gitignore", [".factory/runs/", ".factory/worktrees/", ".factory/cache/", ".factory/current", ".factory/dashboard.json"], report);
+  appendLines(root, ".gitignore", [".factory/runs/", ".factory/worktrees/", ".factory/cache/", ".factory/current", ".factory/dashboard.json", ".factory/ledger.jsonl"], report);
   claudeSettings(root, report);
   if (answers.unattended) {
     for (const [src, dest] of [
@@ -9264,6 +9264,8 @@ function doctor(root) {
       add("sandbox Dockerfile", has(root, ".factory/sandbox/Dockerfile"), ".factory/sandbox/Dockerfile");
     }
   }
+  const { table, problems } = priceTable(cfg);
+  add("price table", !problems.length, problems.length ? problems.join("; ") : `prices as of ${table.as_of}`, false);
   add("gh authenticated", found.gh_authenticated, "needed for issues and pull requests", false);
   add("origin remote", !!found.remote, found.remote || "no remote: PRs cannot be opened", false);
   return { ok: checks.every((c) => c.ok || !c.required), checks };
@@ -9280,16 +9282,16 @@ var TEXT = /\.(md|json|jsonl|log|txt)$/;
 function artifacts(dir, base = dir) {
   if (!fs11.existsSync(dir)) return [];
   return fs11.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full = path11.join(dir, e.name);
-    if (e.isDirectory()) return artifacts(full, base);
-    return TEXT.test(e.name) ? [path11.relative(base, full)] : [];
+    const full2 = path11.join(dir, e.name);
+    if (e.isDirectory()) return artifacts(full2, base);
+    return TEXT.test(e.name) ? [path11.relative(base, full2)] : [];
   }).sort();
 }
 function confined(dir, rel) {
   if (!rel || !TEXT.test(rel)) return null;
-  const full = path11.resolve(dir, rel);
-  if (!full.startsWith(path11.resolve(dir) + path11.sep) || !fs11.existsSync(full)) return null;
-  const real = fs11.realpathSync(full);
+  const full2 = path11.resolve(dir, rel);
+  if (!full2.startsWith(path11.resolve(dir) + path11.sep) || !fs11.existsSync(full2)) return null;
+  const real = fs11.realpathSync(full2);
   return real.startsWith(fs11.realpathSync(dir) + path11.sep) ? real : null;
 }
 function tail(file, lines) {
@@ -9322,6 +9324,31 @@ function agentRows(events2) {
   return [...rows.values()].filter((row) => row.agent);
 }
 var gates = (root, run) => run.stages.map((s) => readGate(root, run.id, s.id)).filter(Boolean);
+function costOf(root, id, shape) {
+  try {
+    const s = readSummary(root, id);
+    return s ? shape(s) : null;
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+var brief = (s) => ({ usd: s.usd, messages: s.messages, coverage: s.coverage, as_of: s.as_of, unpriced: s.unpriced, generated: s.generated });
+var full = (s) => ({
+  summary: { ...brief(s), problems: s.problems, tokens: s.tokens, transcripts: s.transcripts, skipped_lines: s.skipped_lines },
+  by_stage: s.by_stage,
+  by_agent: s.by_agent,
+  by_model: s.by_model,
+  coverage: s.coverage
+});
+function ledgerTotal(root) {
+  try {
+    const { lines } = readLedger(root);
+    const usd2 = lines.reduce((sum2, l) => sum2 + (typeof l.usd === "number" ? l.usd : 0), 0);
+    return { runs: lines.length, usd: Math.round(usd2 * 1e6) / 1e6 };
+  } catch (e) {
+    return { runs: null, usd: null, error: e.message };
+  }
+}
 function overview(root) {
   let cfg = null;
   let error = null;
@@ -9334,7 +9361,8 @@ function overview(root) {
     repo: path11.basename(root),
     error,
     review_queue_max: cfg?.limits.review_queue_max ?? null,
-    runs: listRuns(root).map((r) => ({ ...r, gates: gates(root, r) }))
+    runs: listRuns(root).map((r) => ({ ...r, gates: gates(root, r), cost: costOf(root, r.id, brief) })),
+    ledger: ledgerTotal(root)
   };
 }
 function detail(root, id) {
@@ -9343,7 +9371,7 @@ function detail(root, id) {
   const verdicts = fs11.readdirSync(path11.join(dir, "gates")).filter((f) => /^(fast|full|deep)-/.test(f)).map((f) => JSON.parse(fs11.readFileSync(path11.join(dir, "gates", f), "utf8"))).sort((a, b) => a.ts.localeCompare(b.ts));
   const all = events(root, id, 0);
   const history = all.filter((e) => e.type === "verdict");
-  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !f.startsWith("templates/")) };
+  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full) };
 }
 function resume(root, run) {
   const cfg = loadConfig(root);
