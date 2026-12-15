@@ -349,6 +349,42 @@ test('B-27 no downgrade, force overrides', (t) => {
   assert.equal(refresh(fx).status, 'unchanged');
 });
 
+test('B-27b new messages in other files are still counted after a transcript vanished', (t) => {
+  const fx = fxBasic(t);
+  refresh(fx);
+  const before = JSON.parse(JSON.stringify(readSummary(fx.root, fx.id)));
+  fs.rmSync(fx.main);
+  assert.equal(refresh(fx).status, 'kept');
+  fs.appendFileSync(fx.spec, toText([msg('msg_spec_2', at('10:01:50'), S, [10, 20])]));
+  const res = refresh(fx);
+  assert.equal(res.status, 'updated');
+  assert.equal(res.added, 1);
+  const ids = records(fx).map((r) => r.id).sort();
+  assert.deepEqual(ids, ['msg_main_2', 'msg_main_3', 'msg_main_4', 'msg_main_5', 'msg_spec_1', 'msg_spec_2', 'msg_tri_1']);
+  const s = readSummary(fx.root, fx.id);
+  assert.equal(s.messages, before.messages + 1);
+  assert.equal(s.coverage, 'partial');
+  assert.ok(Object.keys(state(fx).files).includes(fx.main));
+  assert.ok(s.tokens.output >= before.tokens.output + 20);
+  assert.equal(refresh(fx).status, 'kept');
+});
+
+test('B-27c a vanished transcript does not make every later refresh re-read the others', (t) => {
+  const fx = fxBasic(t);
+  refresh(fx);
+  fs.rmSync(fx.main);
+  const first = refresh(fx);
+  assert.equal(first.status, 'kept');
+  const before = snap(fx);
+  for (let i = 0; i < 2; i++) {
+    const again = refresh(fx);
+    assert.equal(again.status, 'kept');
+    assert.equal(again.bytes_read, 0);
+    assert.equal(again.added, 0);
+    assert.deepEqual(snap(fx), before);
+  }
+});
+
 test('B-28 concurrent refreshes from four processes', async (t) => {
   const fx = bulk(t, 4000, 'run-conc');
   const copy = path.join(path.dirname(fx.root), `${path.basename(fx.root)}-copy`);
@@ -402,6 +438,28 @@ test('B-30 stale lock is taken over', (t) => {
   assert.equal(LOCK_STALE_MS, 30000);
   assert.equal(refresh(fx).status, 'updated');
   assert.deepEqual(fs.readdirSync(costDir(fx.root, fx.id)).sort(), ['records.jsonl', 'state.json', 'summary.json']);
+});
+
+test('B-30b stale lock that cannot be removed returns busy and does not hang', (t) => {
+  // chmod would not block root (the sandbox user), so the rename is made to fail another way: the child
+  // first creates a non-empty directory at the rename target (refresh.lock.stale.<its pid>), which gives EISDIR.
+  const fx = fxBasic(t);
+  fs.mkdirSync(costDir(fx.root, fx.id), { recursive: true });
+  const lock = cost(fx, 'refresh.lock');
+  fs.writeFileSync(lock, '{"pid":1,"token":"x"}');
+  const old = new Date(Date.now() - 2 * 60 * 1000);
+  fs.utimesSync(lock, old, old);
+  const code = `import fs from 'node:fs';
+    import { refreshCost } from ${JSON.stringify(pathToFileURL(path.join(HERE, '..', 'lib', 'cost.mjs')).href)};
+    fs.mkdirSync(${JSON.stringify(lock)} + '.stale.' + process.pid + '/blocker', { recursive: true });
+    const r = refreshCost(${JSON.stringify(fx.root)}, ${JSON.stringify(fx.id)}, { claudeDir: ${JSON.stringify(fx.claudeDir)}, waitMs: 0 });
+    process.stdout.write(JSON.stringify(r));`;
+  // a hard timeout turns a regression (an endless loop) into a failure instead of a hung suite
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(child.error, undefined, 'refreshCost did not return in time');
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(JSON.parse(child.stdout).status, 'busy');
+  assert.ok(fs.existsSync(lock));
 });
 
 test('B-31 missing or inconsistent state rebuilds without duplicates', (t) => {

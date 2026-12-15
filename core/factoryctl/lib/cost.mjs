@@ -37,6 +37,7 @@ function acquire(dir, waitMs) {
   const file = path.join(dir, 'refresh.lock');
   const token = crypto.randomBytes(8).toString('hex');
   const deadline = Date.now() + waitMs;
+  let tookOver = false; // one takeover attempt per call, so the deadline below is always reached
   for (;;) {
     try {
       const fd = fs.openSync(file, 'wx');
@@ -47,8 +48,9 @@ function acquire(dir, waitMs) {
       if (e.code !== 'EEXIST') throw e;
     }
     const age = Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
-    if (age > LOCK_STALE_MS) {
-      try { fs.renameSync(file, `${file}.stale.${process.pid}`); fs.unlinkSync(`${file}.stale.${process.pid}`); } catch { /* another caller won the takeover */ }
+    if (age > LOCK_STALE_MS && !tookOver) {
+      tookOver = true;
+      try { fs.renameSync(file, `${file}.stale.${process.pid}`); fs.unlinkSync(`${file}.stale.${process.pid}`); } catch { /* another caller won the takeover, or it cannot be removed */ }
       continue;
     }
     if (Date.now() >= deadline) return null;
@@ -155,12 +157,15 @@ function headOf(file, offset) {
 function unchanged(root, run, ctx) {
   const st = loadState(root, run.id);
   if (!st || st.price_hash !== ctx.hash || st.events_size !== ctx.eventsSize) return null;
-  if (Object.keys(st.files).length !== ctx.files.length) return null;
   if (!ctx.files.every((f) => st.files[f.path] && size(f.path) === st.files[f.path].size)) return null;
   let s = null;
   try { s = readSummary(root, run.id); } catch { /* corrupt: do the full path */ }
-  return s && { status: 'unchanged', run: run.id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: 0, added: 0 };
+  // 'kept' when a transcript of the state has vanished: its records stay, and nothing else is new
+  return s && { status: vanished(st, ctx).length ? 'kept' : 'unchanged', run: run.id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: 0, added: 0 };
 }
+
+/** State entries whose transcript is no longer discovered. They keep their entry and their records. */
+const vanished = (st, ctx) => Object.keys(st.files).filter((p) => !ctx.files.some((f) => f.path === p));
 
 // ---- reading and parsing -------------------------------------------------------------------------
 
@@ -296,11 +301,8 @@ function refreshLocked(root, run, ctx, force) {
   let st = loadState(root, id);
   let rebuild = force || !st;
   if (!rebuild) {
-    const paths = new Set(ctx.files.map((f) => f.path));
-    rebuild = Object.entries(st.files).some(([p, e]) => {
-      const n = paths.has(p) ? size(p) : null;
-      return n === null || n < e.offset || headOf(p, e.offset) !== e.head;
-    });
+    const gone = new Set(vanished(st, ctx));
+    rebuild = Object.entries(st.files).some(([p, e]) => !gone.has(p) && (size(p) < e.offset || headOf(p, e.offset) !== e.head));
   }
   if (rebuild) st = null;
   const map = new Map(st ? readRecords(root, id).map((r) => [r.id, r]) : []);
@@ -318,6 +320,8 @@ function refreshLocked(root, run, ctx, force) {
     bytes += r.bytes;
     added += r.added;
   }
+  const missing = st ? vanished(st, ctx) : [];
+  for (const p of missing) files[p] = st.files[p];
   const recs = [...map.values()].sort((a, b) => (a.ts === b.ts ? (a.id < b.id ? -1 : 1) : a.ts === null ? 1 : b.ts === null ? -1 : a.ts < b.ts ? -1 : 1));
   for (const r of recs) r.usd = messageUsd(ctx.table, r.model, r.tokens, r.speed);
   const summary = summarize(run, ctx, recs, files);
@@ -335,7 +339,7 @@ function refreshLocked(root, run, ctx, force) {
   else { summary.generated = now(); writeJson(at(root, id, 'summary.json'), summary); wrote = true; }
   const next = JSON.stringify({ version: 1, price_hash: ctx.hash, events_size: ctx.eventsSize, records_bytes: Buffer.byteLength(recText), records: recs.length, files }, null, 2) + '\n';
   if (text(at(root, id, 'state.json')) !== next) writeFile(at(root, id, 'state.json'), next);
-  return result(wrote ? 'updated' : 'unchanged', summary);
+  return result(wrote ? 'updated' : missing.length ? 'kept' : 'unchanged', summary);
 }
 
 /**
