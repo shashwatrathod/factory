@@ -1,7 +1,9 @@
+import { markdown } from './markdown.js';
+
 const token = new URLSearchParams(location.search).get('t') || '';
 const $ = (id) => document.getElementById(id);
 
-const state = { runs: [], selected: null, detail: null, tab: 'artifacts', files: [], log: null, comments: {} };
+const state = { runs: [], selected: null, detail: null, tab: 'artifacts', files: [], log: null, comments: {}, gateSeen: null };
 
 async function api(path, options = {}) {
   const res = await fetch(`api/${path}`, { ...options, headers: { 'x-factory-token': token, ...options.headers } });
@@ -19,49 +21,6 @@ function el(tag, attrs = {}, ...children) {
   }
   node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
   return node;
-}
-
-/* Markdown: everything is escaped first, and only the tags below are ever produced. */
-const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const inline = (s) => escape(s)
-  .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-
-function markdown(text) {
-  const out = [];
-  const lines = text.split('\n');
-  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()));
-  let list = null;
-  const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith('```')) {
-      closeList();
-      const code = [];
-      while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
-      out.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`);
-    } else if (line.trim().startsWith('|') && /^[\s|:-]+$/.test(lines[i + 1] || '')) {
-      closeList();
-      out.push(`<div class="scroll"><table><thead><tr>${cells(line).map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`);
-      for (i += 2; i < lines.length && lines[i].trim().startsWith('|'); i++) out.push(`<tr>${cells(lines[i]).map((c) => `<td>${c}</td>`).join('')}</tr>`);
-      i--;
-      out.push('</tbody></table></div>');
-    } else if (/^#{1,6}\s/.test(line)) {
-      closeList();
-      const level = Math.min(6, line.match(/^#+/)[0].length + 2);
-      out.push(`<h${level}>${inline(line.replace(/^#+\s*/, ''))}</h${level}>`);
-    } else if (/^\s*([-*]|\d+\.)\s/.test(line)) {
-      const kind = /^\s*\d/.test(line) ? 'ol' : 'ul';
-      if (list !== kind) { closeList(); list = kind; out.push(`<${kind}>`); }
-      out.push(`<li>${inline(line.replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`);
-    } else if (line.trim()) {
-      closeList();
-      out.push(`<p>${inline(line)}</p>`);
-    } else closeList();
-  }
-  closeList();
-  return out.join('\n');
 }
 
 const age = (ts) => {
@@ -106,7 +65,8 @@ function renderNeeds() {
     if (run.status === 'pr_open') {
       items.push(el('div', { class: 'card need' },
         el('button', { class: 'link', onclick: () => select(run.id) }, `Review PR: ${run.task}`),
-        /^https:\/\//.test(run.pr || '') ? el('a', { href: run.pr, target: '_blank', rel: 'noreferrer' }, 'Open on GitHub') : el('code', {}, run.pr || '')));
+        /^https:\/\//.test(run.pr || '') ? el('a', { href: run.pr, target: '_blank', rel: 'noreferrer' }, 'Open on GitHub')
+          : el('code', {}, run.branch ? `git diff ${run.base_branch || 'main'}...${run.branch}` : run.pr || '')));
     }
     if (run.status === 'blocked') {
       items.push(el('div', { class: 'card need' },
@@ -126,32 +86,23 @@ function renderRuns() {
   }) : [el('p', { class: 'empty' }, 'No runs yet. Start one with /factory:run.')]));
 }
 
-/** Pairs SubagentStart and SubagentStop events into one row per agent. */
-function agentRows(events) {
-  const rows = new Map();
-  for (const e of events) {
-    const key = e.agent_id || (e.type.startsWith('hook.Subagent') ? e.agent : null);
-    if (!key) continue;
-    const row = rows.get(key) || { agent: e.agent || 'agent', start: e.ts, end: null, last: '', model: '' };
-    if (e.type === 'hook.SubagentStop') row.end = e.ts;
-    if (e.data?.tool) row.last = `${e.data.tool} ${e.data.command || e.data.file || ''}`;
-    if (e.model) row.model = e.model;
-    rows.set(key, row);
-  }
-  return [...rows.values()];
-}
-
 const TABS = {
   artifacts(d) {
     const files = d.artifacts.filter((f) => f.endsWith('.md'));
     if (!files.length) return el('p', { class: 'empty' }, 'No documents yet.');
+    // A new approval request brings up the document being approved, once.
+    const waiting = d.status === 'awaiting_human' && d.gates.find((g) => g.status === 'pending');
+    const key = waiting && `${d.id}/${waiting.name}/${waiting.requested}`;
+    if (key && key !== state.gateSeen && files.includes(waiting.artifact)) {
+      Object.assign(state, { gateSeen: key, files: [waiting.artifact] });
+    }
     if (!state.files.some((f) => files.includes(f))) state.files = [files.find((f) => f === 'arch/ARCHITECTURE.md') || files[0]];
     const group = (prefix) => files.filter((f) => f.startsWith(prefix));
     const pick = (list) => { state.files = list; renderDetail(); };
     const picker = el('div', { class: 'row wrap' },
       files.map((f) => el('button', { class: state.files.length === 1 && state.files[0] === f ? 'tab on' : 'tab', onclick: () => pick([f]) }, f)),
       ['arch/approach-', 'arch/critique-'].filter((p) => group(p).length > 1)
-        .map((p) => el('button', { class: 'tab', onclick: () => pick(group(p)) }, `compare ${p.slice(5, -1)}s`)));
+        .map((p) => el('button', { class: 'tab', onclick: () => pick(group(p)) }, p === 'arch/approach-' ? 'compare approaches' : 'compare critiques')));
     const panes = el('div', { class: 'panes' });
     for (const file of state.files) {
       const pane = el('article', { class: 'card doc' }, el('small', {}, file));
@@ -165,15 +116,16 @@ const TABS = {
     return el('div', {}, picker, panes);
   },
   gates(d) {
+    const where = (x) => [x.ts && new Date(x.ts).toLocaleTimeString(), x.stage, d.slices > 1 && x.slice ? `slice ${x.slice}` : null].filter(Boolean).join(' · ');
     return el('div', {},
-      d.verdicts.map((v) => el('pre', { class: `verdict s-${v.status}` }, v.line)),
-      d.stages.filter((s) => s.verdict).map((s) => el('div', { class: 'card' }, el('strong', {}, `${s.id}: ${s.verdict.verdict}`), el('p', {}, s.verdict.findings || ''))),
+      d.verdicts.map((v) => el('div', {}, el('small', {}, where(v)), el('pre', { class: `verdict s-${v.status}` }, v.line))),
+      d.history.map((v) => el('div', { class: 'card' }, el('strong', {}, `${v.stage}: ${v.data.verdict}`), ' ', el('small', {}, where({ ts: v.ts, slice: v.data.slice })), el('p', {}, v.data.findings || ''))),
       d.revert_check ? el('pre', { class: 'verdict' }, `REVERT_CHECK: ${d.revert_check.result} (${d.revert_check.detail})`) : null,
       d.gates.map((g) => el('p', {}, `Approval "${g.name}": ${g.status}${g.by ? ` by ${g.by}` : ''}${g.comment ? ` — ${g.comment}` : ''}`)),
       !d.verdicts.length && !d.gates.length ? el('p', { class: 'empty' }, 'No gate results yet.') : null);
   },
   agents(d) {
-    const rows = agentRows(d.events);
+    const rows = d.agents;
     if (!rows.length) return el('p', { class: 'empty' }, 'No subagent activity recorded yet.');
     return el('div', { class: 'scroll' }, el('table', {},
       el('thead', {}, el('tr', {}, ['Agent', 'Model', 'Started', 'State', 'Last tool'].map((h) => el('th', {}, h)))),

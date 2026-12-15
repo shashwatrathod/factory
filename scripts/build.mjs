@@ -80,6 +80,7 @@ function skills(name, out) {
 
 function agents(name, out) {
   const h = HARNESS[name];
+  const toolUse = fs.readFileSync(src('shared', 'tool-use.md'), 'utf8');
   for (const file of fs.readdirSync(src('agents'))) {
     const { head, body } = frontmatter(src('agents', file));
     const tools = head.capabilities.flatMap((c) => h.tools[c]);
@@ -94,7 +95,7 @@ function agents(name, out) {
           subagent: true,
           commandExecutionPolicy: 'auto',
         };
-    write(path.join(out, 'agents', file), document(fm, render(body, name)));
+    write(path.join(out, 'agents', file), document(fm, render(`${body}\n${toolUse}`, name)));
   }
 }
 

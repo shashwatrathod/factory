@@ -9,6 +9,8 @@ import * as runs from '../lib/run.mjs';
 import { guardCommand, guardPath, handleHook } from '../lib/hook.mjs';
 import { runGates, revertCheck, recordVerdict } from '../lib/quality.mjs';
 import { claim, reviseLocal } from '../lib/claim.mjs';
+import { markdown } from '../dashboard/markdown.js';
+import { agentRows, detail } from '../lib/dashboard.mjs';
 import * as init from '../lib/init.mjs';
 import { createServer, confined } from '../lib/dashboard.mjs';
 
@@ -300,4 +302,56 @@ test('a local branch can be revised, and leaves the queue once merged', (t) => {
   git(root, 'merge', '-q', '--no-edit', run.branch);
   runs.syncRuns(root);
   assert.equal(runs.loadRun(root, run.id).reason, 'merged');
+});
+
+test('wrapped Markdown lines stay in their paragraph or list item', () => {
+  assert.equal(markdown('one\ntwo\n\n- first\n  wrapped\n- second'), '<p>one two</p>\n<ul>\n<li>first wrapped</li>\n<li>second</li>\n</ul>');
+  assert.ok(!markdown('<script>x</script>').includes('<script>'));
+});
+
+test('stage start copies the templates into the run', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: true });
+  runs.startStage(root, run, 'architect');
+  assert.ok(fs.existsSync(path.join(runs.runDir(root, run.id), 'templates', 'approach-template.md')));
+});
+
+test('an ADR approved at the gate is committed as accepted', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: true });
+  write(runs.runDir(root, run.id), 'arch/ADR.md', '# ADR\n\n## Status\n\nProposed\n\n## Context\n\nkeep me\n');
+  runs.requestGate(root, run, 'architect');
+  runs.decideGate(root, run.id, 'architect', 'approve');
+  run.arch_needed = true;
+  claim(root, run);
+  const adr = fs.readFileSync(path.join(run.worktree, run.adr), 'utf8');
+  assert.match(adr, /## Status\n\nAccepted: approved by a human/);
+  assert.ok(!adr.includes('Proposed') && adr.includes('keep me'));
+});
+
+test('unnamed helper agents are not listed, and a finished agent records its model', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: false });
+  const transcript = path.join(root, 'session.jsonl');
+  write(root, 'session/subagents/agent-a1.jsonl', '{"message":{"model":"claude-test-1"}}\n');
+  const send = (event, extra) => handleHook(event, { cwd: root, transcript_path: transcript, ...extra });
+  send('SubagentStart', { agent_id: 'a1', agent_type: 'factory:factory-critic' });
+  send('SubagentStop', { agent_id: 'a1', agent_type: 'factory:factory-critic' });
+  send('SubagentStop', { agent_id: 'helper' });
+  const log = fs.readFileSync(path.join(runs.runDir(root, run.id), 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const rows = agentRows(log);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].model, 'claude-test-1');
+});
+
+test('run details keep agents and verdicts older than the event window', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: false });
+  runs.addEvent(root, run.id, 'hook.SubagentStart', {}, { agent: 'factory:factory-triager', agent_id: 'a1' });
+  runs.addEvent(root, run.id, 'verdict', { verdict: 'ACCEPT', findings: 'old' }, { stage: 'verify' });
+  for (let i = 0; i < 400; i++) runs.addEvent(root, run.id, 'noise');
+  const d = detail(root, run.id);
+  assert.equal(d.events.length, 300);
+  assert.equal(d.agents.length, 1);
+  assert.equal(d.history.length, 1);
 });

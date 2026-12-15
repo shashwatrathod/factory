@@ -7712,6 +7712,13 @@ function retry(root, run) {
   run.reason = null;
   return saveRun(root, run);
 }
+function provideTemplates(root, run, stage) {
+  if (!stage.skill) return;
+  for (const name of [stage.skill, `factory-${stage.skill}`]) {
+    const refs = path3.join(assetDir("skills"), name, "references");
+    if (fs3.existsSync(refs)) fs3.cpSync(refs, path3.join(runDir(root, run.id), "templates"), { recursive: true });
+  }
+}
 function startStage(root, run, id) {
   const stage = stageOf(run, id);
   refuseIfBlocked(run);
@@ -7728,6 +7735,7 @@ function startStage(root, run, id) {
   run.status = "running";
   run.reason = null;
   saveRun(root, run);
+  provideTemplates(root, run, stage);
   addEvent(root, run.id, "stage.start", { iteration: stage.iterations }, { stage: id });
   return stage;
 }
@@ -8122,8 +8130,9 @@ function runGates(root, level, run = null, { echo = true } = {}) {
   if (run) {
     const dir = path5.join(runDir(root, run.id), "gates");
     const n = fs5.existsSync(dir) ? fs5.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
-    writeJson(path5.join(dir, `${level}-${n}.json`), result);
-    addEvent(root, run.id, "gates.result", { line: result.line, status: result.status });
+    const during = run.stages.find((s) => s.status === "running")?.id;
+    writeJson(path5.join(dir, `${level}-${n}.json`), { ...result, stage: during, slice: run.slice });
+    addEvent(root, run.id, "gates.result", { line: result.line, status: result.status }, { stage: during });
     if (level !== "fast") run.gate = { status: result.status, level, line: result.line, tree: fingerprint(root, run) };
     saveRun(root, run);
     const stage = run.stages.find((s) => s.status === "running");
@@ -8185,7 +8194,7 @@ function recordVerdict(root, run, stageId, verdict, findings) {
   stage.verdict = { verdict, findings, ts: now(), tree };
   writeJson(path5.join(runDir(root, run.id), `${stageId}.json`), stage.verdict);
   saveRun(root, run);
-  addEvent(root, run.id, "verdict", { verdict, findings }, { stage: stageId });
+  addEvent(root, run.id, "verdict", { verdict, findings, slice: run.slice }, { stage: stageId });
   return stage.verdict;
 }
 
@@ -8200,7 +8209,17 @@ function addAdr(root, run, worktree) {
   const taken = fs6.readdirSync(dir).map((f) => Number(f.match(/^ADR-(\d+)/)?.[1] || 0));
   const n = String(Math.max(0, ...taken) + 1).padStart(4, "0");
   const rel = path6.join("docs", "factory", "decisions", `ADR-${n}-${slugify(run.task)}.md`);
-  fs6.copyFileSync(adr, path6.join(worktree, rel));
+  const gate = readGate(root, run.id, "architect");
+  let text = fs6.readFileSync(adr, "utf8");
+  if (gate?.status === "approved") {
+    const status = `## Status
+
+Accepted: approved by a human on ${gate.decided.slice(0, 10)}.
+
+`;
+    text = text.replace(/^## Status[ \t]*\n[\s\S]*?(?=^## |(?![\s\S]))/m, () => status);
+  }
+  fs6.writeFileSync(path6.join(worktree, rel), text);
   git(worktree, ["add", rel]);
   git(worktree, ["commit", "-m", `docs: record architecture decision ADR-${n}`]);
   run.adr = rel;
@@ -8323,6 +8342,12 @@ function guardPath(file, root) {
   return null;
 }
 var clip = (s, n = 200) => s && s.length > n ? `${s.slice(0, n)}\u2026` : s;
+function agentModel(payload) {
+  const { agent_transcript_path: own, transcript_path: session, agent_id: agent } = payload;
+  const file = own || session && agent && path7.join(session.replace(/\.jsonl$/, ""), "subagents", `agent-${agent}.jsonl`);
+  if (!file || !fs7.existsSync(file)) return void 0;
+  return fs7.readFileSync(file, "utf8").match(/"model":"(claude-[^"]+)"/)?.[1];
+}
 function handleHook(event, payload, harness = "claude") {
   const cwd = payload.cwd && fs7.existsSync(payload.cwd) ? payload.cwd : payload.workspacePaths?.[0] || process.cwd();
   const ag = harness === "antigravity";
@@ -8367,7 +8392,7 @@ function handleHook(event, payload, harness = "claude") {
       run.id,
       `hook.${event}`,
       { tool, command: clip(command), file, description: clip(input.description), session: payload.session_id || payload.conversationId },
-      { agent: payload.agent_type || void 0, agent_id: payload.agent_id || void 0, model: payload.modelName || void 0 }
+      { agent: payload.agent_type || void 0, agent_id: payload.agent_id || void 0, model: payload.modelName || (event === "SubagentStop" ? agentModel(payload) : void 0) }
     );
   }
   return allow;
@@ -8634,13 +8659,27 @@ function tail(file, lines) {
 function events(root, id, limit = 300) {
   const file = path9.join(runDir(root, id), "events.jsonl");
   if (!fs9.existsSync(file)) return [];
-  return tail(file, limit + 1).split("\n").filter(Boolean).flatMap((l) => {
+  return tail(file, limit && limit + 1).split("\n").filter(Boolean).flatMap((l) => {
     try {
       return [JSON.parse(l)];
     } catch {
       return [];
     }
   });
+}
+function agentRows(events2) {
+  const rows = /* @__PURE__ */ new Map();
+  for (const e of events2) {
+    const key = e.agent_id || (e.type.startsWith("hook.Subagent") ? e.agent : null);
+    if (!key) continue;
+    const row = rows.get(key) || { agent: null, start: e.ts, end: null, last: "", model: "" };
+    if (e.agent) row.agent = e.agent;
+    if (e.type === "hook.SubagentStop") row.end = e.ts;
+    if (e.data?.tool) row.last = `${e.data.tool} ${e.data.command || e.data.file || ""}`;
+    if (e.model) row.model = e.model;
+    rows.set(key, row);
+  }
+  return [...rows.values()].filter((row) => row.agent);
 }
 var gates = (root, run) => run.stages.map((s) => readGate(root, run.id, s.id)).filter(Boolean);
 function overview(root) {
@@ -8662,7 +8701,9 @@ function detail(root, id) {
   const run = loadRun(root, id);
   const dir = runDir(root, id);
   const verdicts = fs9.readdirSync(path9.join(dir, "gates")).filter((f) => /^(fast|full|deep)-/.test(f)).map((f) => JSON.parse(fs9.readFileSync(path9.join(dir, "gates", f), "utf8"))).sort((a, b) => a.ts.localeCompare(b.ts));
-  return { ...run, gates: gates(root, run), verdicts, events: events(root, id), artifacts: artifacts(dir) };
+  const all = events(root, id, 0);
+  const history = all.filter((e) => e.type === "verdict");
+  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !f.startsWith("templates/")) };
 }
 function resume(root, run) {
   const cfg = loadConfig(root);
@@ -8701,7 +8742,7 @@ function createServer(root, token = crypto3.randomBytes(18).toString("base64url"
     try {
       if (parts[0] !== "api") {
         const name = parts[0] || "index.html";
-        if (parts.length > 1 || !["index.html", "app.js", "styles.css"].includes(name)) return send(res, 404, { error: "not found" });
+        if (parts.length > 1 || !["index.html", "app.js", "markdown.js", "styles.css"].includes(name)) return send(res, 404, { error: "not found" });
         return send(res, 200, fs9.readFileSync(path9.join(assets, name)), TYPES[path9.extname(name)]);
       }
       if (!authorized(req, url)) return send(res, 401, { error: "missing or wrong token" });

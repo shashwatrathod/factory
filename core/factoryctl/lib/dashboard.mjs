@@ -37,9 +37,26 @@ function tail(file, lines) {
 function events(root, id, limit = 300) {
   const file = path.join(runDir(root, id), 'events.jsonl');
   if (!fs.existsSync(file)) return [];
-  return tail(file, limit + 1).split('\n').filter(Boolean).flatMap((l) => {
+  return tail(file, limit && limit + 1).split('\n').filter(Boolean).flatMap((l) => {
     try { return [JSON.parse(l)]; } catch { return []; }
   });
+}
+
+/** One row per subagent, from the whole event log, pairing its start and stop. */
+export function agentRows(events) {
+  const rows = new Map();
+  for (const e of events) {
+    const key = e.agent_id || (e.type.startsWith('hook.Subagent') ? e.agent : null);
+    if (!key) continue;
+    const row = rows.get(key) || { agent: null, start: e.ts, end: null, last: '', model: '' };
+    if (e.agent) row.agent = e.agent;
+    if (e.type === 'hook.SubagentStop') row.end = e.ts;
+    if (e.data?.tool) row.last = `${e.data.tool} ${e.data.command || e.data.file || ''}`;
+    if (e.model) row.model = e.model;
+    rows.set(key, row);
+  }
+  // Stop events from the harness's own helper agents have no name and are not listed.
+  return [...rows.values()].filter((row) => row.agent);
 }
 
 const gates = (root, run) => run.stages.map((s) => readGate(root, run.id, s.id)).filter(Boolean);
@@ -56,14 +73,16 @@ function overview(root) {
   };
 }
 
-function detail(root, id) {
+export function detail(root, id) {
   const run = loadRun(root, id);
   const dir = runDir(root, id);
   const verdicts = fs.readdirSync(path.join(dir, 'gates'))
     .filter((f) => /^(fast|full|deep)-/.test(f))
     .map((f) => JSON.parse(fs.readFileSync(path.join(dir, 'gates', f), 'utf8')))
     .sort((a, b) => a.ts.localeCompare(b.ts));
-  return { ...run, gates: gates(root, run), verdicts, events: events(root, id), artifacts: artifacts(dir) };
+  const all = events(root, id, 0);
+  const history = all.filter((e) => e.type === 'verdict');
+  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !f.startsWith('templates/')) };
 }
 
 /** After a decision on an unattended run, nothing is waiting, so start a headless session. */
@@ -109,7 +128,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
     try {
       if (parts[0] !== 'api') {
         const name = parts[0] || 'index.html';
-        if (parts.length > 1 || !['index.html', 'app.js', 'styles.css'].includes(name)) return send(res, 404, { error: 'not found' });
+        if (parts.length > 1 || !['index.html', 'app.js', 'markdown.js', 'styles.css'].includes(name)) return send(res, 404, { error: 'not found' });
         return send(res, 200, fs.readFileSync(path.join(assets, name)), TYPES[path.extname(name)]);
       }
       if (!authorized(req, url)) return send(res, 401, { error: 'missing or wrong token' });

@@ -8,7 +8,8 @@ description: Software factory spec stage. Produces a behaviour spec with boundar
 Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"`.
 
 1. Spawn `factory-specifier` with `invoke_subagent` with that custom agent. Give it the task, the run directory and the
-   absolute path of [the spec template](references/spec-template.md).
+   absolute path of the spec template: `templates/spec-template.md` in the run directory
+   (`run stage start` puts it there).
 2. Check `spec/SPEC.md`: every section filled, every behaviour has a row in the test matrix.
 3. If there are open questions and the run is attended, ask the user, then have the specifier fold the
    answers in. Unattended with open questions: end the stage `fail` with the questions as the note.

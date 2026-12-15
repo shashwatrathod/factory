@@ -14,3 +14,11 @@
 - **`dashboard.resume_command` is run when you click Approve.** Check it in repositories you did not set up.
 - **Linux:** the sandbox runs as root, so files it creates in the worktree are root-owned.
 - Sandbox templates for Python, Go, Rust and Java have not been exercised end to end; Node has.
+- **Permission prompts are frequent.** The plugin cannot grant itself permissions, so each factoryctl
+  call and shell experiment may ask you. Agents are told to avoid compound commands. To cut prompts,
+  you can allow `node <plugin>/bin/factoryctl.mjs` in your own settings; gate approvals still ask.
+- **The dependency audit is not part of the pipeline.** It runs only with `gates deep` and needs
+  network access.
+- **Follow-up work is not tracked.** Bugs deferred during a run appear in the spec and PR text only.
+- **Not yet exercised with live agents:** GitHub issues and PRs, unattended runs, GitHub Actions and
+  any Antigravity pipeline. Attended Claude Code runs on a Node project have been.

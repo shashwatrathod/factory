@@ -18,3 +18,5 @@ Do not read other proposals.
 Read the other approaches. For each, write: the strongest case for it, the strongest case against it,
 and the most likely way it fails in production. Then say whether anything changes your own proposal,
 and concede points that are right. Attack designs, with specifics, not wording.
+
+Keep each file under 100 lines: the decision and its trade-offs, not an implementation.

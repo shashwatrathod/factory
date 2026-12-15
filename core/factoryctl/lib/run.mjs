@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
+import { assetDir, FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
 import { loadConfig, TIERS } from './config.mjs';
 
 export const runsDir = (root) => path.join(root, '.factory', 'runs');
@@ -199,6 +199,15 @@ export function retry(root, run) {
   return saveRun(root, run);
 }
 
+/** Copies the stage's document templates into the run, so agents need not read outside the project. */
+function provideTemplates(root, run, stage) {
+  if (!stage.skill) return;
+  for (const name of [stage.skill, `factory-${stage.skill}`]) {
+    const refs = path.join(assetDir('skills'), name, 'references');
+    if (fs.existsSync(refs)) fs.cpSync(refs, path.join(runDir(root, run.id), 'templates'), { recursive: true });
+  }
+}
+
 export function startStage(root, run, id) {
   const stage = stageOf(run, id);
   refuseIfBlocked(run);
@@ -216,6 +225,7 @@ export function startStage(root, run, id) {
   run.status = 'running';
   run.reason = null;
   saveRun(root, run);
+  provideTemplates(root, run, stage);
   addEvent(root, run.id, 'stage.start', { iteration: stage.iterations }, { stage: id });
   return stage;
 }

@@ -8,7 +8,7 @@ description: Software factory pull request stage. Pushes the branch and opens a 
 Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"`.
 
 1. `factoryctl diff`, then confirm the worktree is committed (`git -C <worktree> status --porcelain`).
-2. Write `pr-body.md` in the run directory from [the template](references/pr-template.md). Every claim
+2. Write `pr-body.md` in the run directory from `templates/pr-template.md` in the run directory. Every claim
    comes from a run artifact. Quote gate lines exactly.
 3. If there is no `origin` remote or `gh` is not authenticated: do not push. Record
    `factoryctl run set pr=local:<branch>`, tell the user, and end the stage `ok`.

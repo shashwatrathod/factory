@@ -51,8 +51,9 @@ export function runGates(root, level, run = null, { echo = true } = {}) {
   if (run) {
     const dir = path.join(runDir(root, run.id), 'gates');
     const n = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
-    writeJson(path.join(dir, `${level}-${n}.json`), result);
-    addEvent(root, run.id, 'gates.result', { line: result.line, status: result.status });
+    const during = run.stages.find((s) => s.status === 'running')?.id;
+    writeJson(path.join(dir, `${level}-${n}.json`), { ...result, stage: during, slice: run.slice });
+    addEvent(root, run.id, 'gates.result', { line: result.line, status: result.status }, { stage: during });
     if (level !== 'fast') run.gate = { status: result.status, level, line: result.line, tree: fingerprint(root, run) };
     saveRun(root, run);
 
@@ -124,6 +125,6 @@ export function recordVerdict(root, run, stageId, verdict, findings) {
   stage.verdict = { verdict, findings, ts: now(), tree };
   writeJson(path.join(runDir(root, run.id), `${stageId}.json`), stage.verdict);
   saveRun(root, run);
-  addEvent(root, run.id, 'verdict', { verdict, findings }, { stage: stageId });
+  addEvent(root, run.id, 'verdict', { verdict, findings, slice: run.slice }, { stage: stageId });
   return stage.verdict;
 }

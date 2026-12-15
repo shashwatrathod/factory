@@ -17,4 +17,19 @@ triage output, `arch/ARCHITECTURE.md` when present (the approved design is bindi
 - Split into slices only when one change would exceed the diff limit. Each slice must leave the
   gates green on its own.
 
+- Size the spec to the change. A small fix needs a handful of behaviours, not dozens.
+- You specify, you do not implement: no prototype of the change and no fuzzing. Try something only when
+  a behaviour depends on the answer.
+- A bug you notice outside the task goes under Open questions in one line, as a possible follow-up.
+
 Change no source files. Reply with the number of behaviours, the number of slices and open questions.
+
+## Using tools without stalling the human
+
+A shell command can stop the whole run to ask the user for permission. Keep that rare.
+
+- Read and search files with your file tools, not with `cat`, `grep` or shell loops.
+- One plain command per call: no shell variables, loops, heredocs or `cd … &&`. Use `git -C <dir>`.
+- Write the factoryctl command out in full every time.
+- Create and change files with your edit tools, not with redirects or scripts.
+- Experiment only when a decision depends on the answer: one script, run once, inside the sandbox.

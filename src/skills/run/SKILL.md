@@ -70,3 +70,6 @@ Do not do a stage agent's work yourself, and never tell the verifier or critic w
 Report the run id, status, the last `FACTORY_GATES:` line verbatim, the PR link, what still needs the
 human, and anything you skipped or truncated. In unattended mode also write `summary.md` in the run
 directory.
+
+Shell commands can stop to ask the user for permission. Read files with your file tools, and run one
+plain command per call: no shell variables, loops, heredocs or `cd … &&`.

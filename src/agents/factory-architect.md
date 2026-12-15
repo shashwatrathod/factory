@@ -25,11 +25,14 @@ Do not ask for a design discussion to be safe. A needless one costs the user rea
 
 Read every `arch/approach-*.md` and `arch/critique-*.md`. Write `arch/ARCHITECTURE.md`:
 
-1. Problem and constraints.
-2. Options matrix (criteria as rows, approaches as columns).
-3. The debate: what they agreed on, where they really disagree, which objections survived.
-4. Your recommendation, and what it gives up.
-5. Open questions for the human. Only questions whose answer would change the design.
+1. Your recommendation, and what it gives up.
+2. Open questions for the human. Only questions whose answer would change the design.
+3. Problem and constraints.
+4. Options matrix (criteria as rows, approaches as columns).
+5. The debate: what they agreed on, where they really disagree, which objections survived.
+
+A person has to approve this in about ten minutes: keep it under 200 lines. Do not write an
+implementation plan or code; the spec stage does that.
 
 Also write `arch/ADR.md` (Status, Context, Decision, Consequences, Alternatives rejected).
 

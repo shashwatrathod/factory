@@ -74,6 +74,14 @@ export function guardPath(file, root) {
 
 const clip = (s, n = 200) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
 
+/** The model a subagent actually ran on, read from its transcript. */
+function agentModel(payload) {
+  const { agent_transcript_path: own, transcript_path: session, agent_id: agent } = payload;
+  const file = own || (session && agent && path.join(session.replace(/\.jsonl$/, ''), 'subagents', `agent-${agent}.jsonl`));
+  if (!file || !fs.existsSync(file)) return undefined;
+  return fs.readFileSync(file, 'utf8').match(/"model":"(claude-[^"]+)"/)?.[1];
+}
+
 /** Handles a hook payload from either harness and returns { stdout, stderr, code }. */
 export function handleHook(event, payload, harness = 'claude') {
   const cwd = payload.cwd && fs.existsSync(payload.cwd) ? payload.cwd : payload.workspacePaths?.[0] || process.cwd();
@@ -120,7 +128,7 @@ export function handleHook(event, payload, harness = 'claude') {
 
   if (run && !['done', 'failed'].includes(run.status)) {
     addEvent(root, run.id, `hook.${event}`, { tool, command: clip(command), file, description: clip(input.description), session: payload.session_id || payload.conversationId },
-      { agent: payload.agent_type || undefined, agent_id: payload.agent_id || undefined, model: payload.modelName || undefined });
+      { agent: payload.agent_type || undefined, agent_id: payload.agent_id || undefined, model: payload.modelName || (event === 'SubagentStop' ? agentModel(payload) : undefined) });
   }
   return allow;
 }

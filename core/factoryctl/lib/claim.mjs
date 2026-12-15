@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { FactoryError, git, sh, slugify, writeFile } from './util.mjs';
-import { addEvent, listRuns, loadRun, newRun, runDir, saveRun, setCurrent, trigger } from './run.mjs';
+import { addEvent, listRuns, loadRun, newRun, readGate, runDir, saveRun, setCurrent, trigger } from './run.mjs';
 
 function addAdr(root, run, worktree) {
   const adr = path.join(runDir(root, run.id), 'arch', 'ADR.md');
@@ -11,7 +11,13 @@ function addAdr(root, run, worktree) {
   const taken = fs.readdirSync(dir).map((f) => Number(f.match(/^ADR-(\d+)/)?.[1] || 0));
   const n = String(Math.max(0, ...taken) + 1).padStart(4, '0');
   const rel = path.join('docs', 'factory', 'decisions', `ADR-${n}-${slugify(run.task)}.md`);
-  fs.copyFileSync(adr, path.join(worktree, rel));
+  const gate = readGate(root, run.id, 'architect');
+  let text = fs.readFileSync(adr, 'utf8');
+  if (gate?.status === 'approved') {
+    const status = `## Status\n\nAccepted: approved by a human on ${gate.decided.slice(0, 10)}.\n\n`;
+    text = text.replace(/^## Status[ \t]*\n[\s\S]*?(?=^## |(?![\s\S]))/m, () => status);
+  }
+  fs.writeFileSync(path.join(worktree, rel), text);
   git(worktree, ['add', rel]);
   git(worktree, ['commit', '-m', `docs: record architecture decision ADR-${n}`]);
   run.adr = rel;

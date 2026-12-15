@@ -22,7 +22,8 @@ one output file `arch/approach-<n>.md`:
 3. A different paradigm: another data or control-flow shape.
 4. and beyond: security first; cost first; developer experience first.
 
-Give each the absolute path of [the approach template](references/approach-template.md).
+Give each the absolute path of the approach template: `templates/approach-template.md` in the run
+directory (`run stage start` puts it there).
 
 ## 3. Debate
 

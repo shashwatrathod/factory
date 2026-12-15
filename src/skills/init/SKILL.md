@@ -9,10 +9,14 @@ Run factoryctl as: `{{CTL}}`.
 2. Read the README and main sources briefly, then ask the user, a few questions at a time, offering
    what you detected as defaults:
    - Purpose of the repository, in a sentence or two.
-   - Tier: `revival`, `greenfield`, `oss` or `client-production`. Explain that it sets how much the
-     factory may do without them.
+   - Tier. Describe the choices with these words and no others:
+     `revival` (unlaunched migration, widest autonomy), `greenfield` (new product, no users depend on
+     it), `oss` (others depend on its behaviour) and `client-production` (real users and money). The
+     tier goes into the charter the agents read. The one mechanical difference: at `oss` and above
+     every spec needs the user's approval.
    - Protected paths (never change without approval) and load-bearing paths (extra review).
-   - Test condition: the commands for types, lint, test, build and audit; which gates are required;
+   - Test condition: the commands for types, lint, test, build and audit; which gates are required (the pipeline runs types, lint, test and build;
+     audit runs only with `gates deep`, as the monitor command does, and needs network);
      anything extra ("integration tests for every endpoint", a coverage threshold inside the test command).
    - Stop condition and how many PRs may wait for review (default 3).
    - Architecture: let the architect decide per task (default) or `never`.
