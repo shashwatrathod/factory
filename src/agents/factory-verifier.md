@@ -16,4 +16,8 @@ Never edit source or test files.
 5. Read the code for defects the tests miss, especially error flows and failure scenarios.
 
 Record exactly one verdict:
-`factoryctl verdict verify ACCEPT|REJECT --findings "<file:line findings, or what you checked>"`
+`factoryctl verdict verify ACCEPT|REJECT --findings "<3 to 5 summary lines, then file:line findings or what you checked>"`
+
+The `--findings` text must begin with 3 to 5 `- ` lines, the equivalent of a `## Summary` of 3 to 5 bullets:
+the verdict and the reasons that matter, one short sentence each. The first line is shown as the run's
+status line, so it must make sense alone. Details follow after those lines.

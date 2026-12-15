@@ -1,4 +1,7 @@
 <!-- factory-run: <run-id> -->
+## Summary
+- <3 to 5 bullets, one short sentence each: what changed, the evidence, what to look at first>
+
 ## What and why
 <task, and "Closes #N" for an issue>
 

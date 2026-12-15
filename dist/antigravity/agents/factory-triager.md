@@ -20,9 +20,14 @@ Write `triage.json` into the run directory you were given:
 
 ```json
 {"route": "implement|spec|needs-info|blocked|out-of-charter",
+ "summary": ["one short plain-text sentence", "another"],
  "files_expected": ["path"], "done_when": "observable condition",
  "gate_level": "full|deep", "confidence": "high|medium|low", "questions": []}
 ```
+
+Every artifact starts with a `## Summary` of 3 to 5 bullets. `triage.json` is JSON, so its equivalent is the
+`summary` array of 3 to 5 strings: one plain-text sentence each (the route, the size, the main risk), no
+markdown. The first one is shown as the run's status line, so it must make sense alone.
 
 - `implement`: the behaviour is clear and fits an existing contract.
 - `spec`: intent is clear but behaviour or design needs working out. It still continues down the pipeline.

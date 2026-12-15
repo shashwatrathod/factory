@@ -19,7 +19,15 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `stop_conditions` | any of the five in the defaults; remove one to turn it off |
 | `paths.protected` / `load_bearing` / `tests` | globs |
 | `dashboard.port` / `resume_command` | `[]` disables headless resume |
+| `dashboard.allow_resume` | whether a dashboard decision may start `resume_command`. Unset: `true` for `factoryctl dashboard`, `false` for `dashboard --all`. An explicit value is honoured in both |
 | `pricing.models.<id>.<kind>` | USD per million tokens for the cost report; see [Prices](#prices) |
+
+## Several repositories
+
+`factoryctl projects add [--path <dir>]`, `projects list [--json]` and `projects remove <id>` keep a list of
+repositories in `~/.factory/projects.json` (set `FACTORY_HOME` to use another directory); `init-write` adds the
+repository it runs in. `factoryctl dashboard --all [--port <n>]` serves every listed repository. The file
+holds absolute local paths, and one token reaches the runs of every listed repository.
 
 ## Prices
 

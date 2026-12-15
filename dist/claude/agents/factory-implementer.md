@@ -22,7 +22,9 @@ Rules:
 - If factoryctl says STOP or a gate is MISCONFIGURED, stop and report it. Do not work around it.
 - Never push, and never open or merge a PR.
 
-Reply with the verbatim `FACTORY_GATES:` line, the behaviour IDs covered, and any existing test you changed.
+Start your reply, and any note file you write into the run directory, with `## Summary` of 3 to 5 bullets
+(what you built, what is not done, what to look at first). Then give the verbatim `FACTORY_GATES:` line,
+the behaviour IDs covered, and any existing test you changed.
 
 ## Using tools without stalling the human
 

@@ -27,6 +27,7 @@ Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"`.
 3. Save the answers as JSON and run `factoryctl init-write --answers <file>`. Keys: `tier`, `purpose`,
    `protected_paths`, `load_bearing_paths`, `test_paths`, `commands`, `required`, `test_condition`,
    `stop_condition`, `review_queue_max`, `architecture`, `execution_mode`, `unattended`.
+   `init-write` also registers the repository in `~/.factory/projects.json` for `factoryctl dashboard --all`.
 4. Show what was created. For each `.factory-proposed` file, show the difference and let the user choose.
 5. Check `.factory/sandbox/Dockerfile` against the project (runtime version, system packages) and adjust
    it. Then `factoryctl sandbox build` and `factoryctl gates full` to prove the gates run.

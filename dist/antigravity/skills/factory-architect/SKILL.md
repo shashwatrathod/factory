@@ -37,7 +37,8 @@ it with the updated position). Agents cannot talk to each other; the files are t
 ## 4. Synthesize
 
 Spawn `factory-architect` with task "synthesize". Check that `arch/ARCHITECTURE.md` and
-`arch/ADR.md` exist, then end the stage `ok`. The human gate follows.
+`arch/ADR.md` exist and that each starts with a `## Summary` of 3 to 5 bullets (the board shows the first
+one), then end the stage `ok`. The human gate follows.
 
 ## Revising after feedback
 

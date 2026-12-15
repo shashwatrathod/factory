@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CTL="$ROOT/dist/claude/bin/factoryctl.mjs"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+export FACTORY_HOME="$TMP/factory-home"
 pass=0 fail=0
 ok()   { echo "  ok    $1"; pass=$((pass+1)); }
 bad()  { echo "  FAIL  $1"; fail=$((fail+1)); }
