@@ -30,6 +30,18 @@ code, a revert check, a hard review-queue limit, a deterministic claim branch, a
 
 ## State
 
-`.factory/runs/<id>/` (gitignored): `run.json`, `events.jsonl`, `arch/`, `spec/`, `gates/`, `logs/`.
+`.factory/runs/<id>/` (gitignored): `run.json`, `events.jsonl`, `arch/`, `spec/`, `gates/`, `logs/`,
+`cost/` (`summary.json`, `records.jsonl`, `state.json`). `.factory/ledger.jsonl` (gitignored) holds one
+line per settled run.
 Approved decisions are committed to `docs/factory/decisions/`, and the PR body carries the spec and
 evidence, so what matters survives the machine.
+
+## Cost
+
+Cost is worked out after the fact from Claude Code transcripts, never at hook time. `lib/cost.mjs`
+reads the main session and subagent files, attributes each message to a stage and agent from
+`events.jsonl`, and prices it with `lib/pricing.mjs`. The refresh is incremental (it reads only bytes
+added since the last call) and safe to run from several processes at once. `lib/ledger.mjs` appends a
+line to `.factory/ledger.jsonl` when a run settles, from the CLI, with the USD frozen at that time.
+The ledger is per machine. The dashboard API only reads the stored files. Antigravity runs have no
+transcripts and report coverage `none`.

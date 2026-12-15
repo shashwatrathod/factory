@@ -19,6 +19,28 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `stop_conditions` | any of the five in the defaults; remove one to turn it off |
 | `paths.protected` / `load_bearing` / `tests` | globs |
 | `dashboard.port` / `resume_command` | `[]` disables headless resume |
+| `pricing.models.<id>.<kind>` | USD per million tokens for the cost report; see [Prices](#prices) |
+
+## Prices
+
+`factoryctl cost` and `factoryctl report` price Claude Code transcripts with a built-in table
+(`core/factoryctl/lib/pricing.mjs`, dated by `AS_OF`). To change or add a price, set
+`pricing.models.<id>.<kind>`, in USD per million tokens. `<kind>` is `input`, `output`, `cache_read`,
+`cache_write_5m` or `cache_write_1h`.
+
+```yaml
+pricing:
+  models:
+    claude-sonnet-5-5: { output: 12 }                        # only output changes
+    claude-test-1: { input: 1, output: 5, cache_read: 0.1 }  # a model that is not built in
+```
+
+- An override merges field by field over the built-in entry. A model that is not built in needs `input`, `output` and `cache_read`.
+- Cache writes are derived from `input` (5 minute writes cost 1.25 times, 1 hour writes 2 times) unless you list `cache_write_5m` or `cache_write_1h`.
+- A message with `speed: fast` has all five rates doubled for `claude-opus-5-5` and `claude-fable-5-2` only.
+- `claude-haiku-5-5` has fixed higher rates for a message whose prompt (input, cache read and cache writes) is over 100000 tokens. They cannot be overridden.
+- `pricing` is not checked when the config loads. A bad entry makes that model unpriced (its tokens still count, its cost does not) and is listed under `problems:` by `cost` and `report`, and as a warning by `doctor`.
+- A new price applies to stored records on the next refresh. Ledger lines keep the price they were settled with; `report --reprice` recomputes them for display.
 
 ## Changing the pipeline
 

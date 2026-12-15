@@ -4,6 +4,7 @@ import YAML from 'yaml';
 import { FactoryError, git, sh, assetDir, writeFile, readJson, writeJson } from './util.mjs';
 import { TIERS, loadConfig, configPath } from './config.mjs';
 import { dockerAvailable } from './sandbox.mjs';
+import { priceTable } from './pricing.mjs';
 
 const has = (root, f) => fs.existsSync(path.join(root, f));
 const read = (root, f) => (has(root, f) ? fs.readFileSync(path.join(root, f), 'utf8') : '');
@@ -204,7 +205,7 @@ export function write(root, answers = {}) {
   createOrPropose(root, 'docs/factory/decisions/.gitkeep', '', report);
   upsertBlock(root, 'AGENTS.md', fill(template('agents-section.md'), { tier }), report);
   if (!/^@AGENTS\.md$/m.test(read(root, 'CLAUDE.md'))) appendLines(root, 'CLAUDE.md', ['@AGENTS.md'], report);
-  appendLines(root, '.gitignore', ['.factory/runs/', '.factory/worktrees/', '.factory/cache/', '.factory/current', '.factory/dashboard.json'], report);
+  appendLines(root, '.gitignore', ['.factory/runs/', '.factory/worktrees/', '.factory/cache/', '.factory/current', '.factory/dashboard.json', '.factory/ledger.jsonl'], report);
   claudeSettings(root, report);
 
   if (answers.unattended) {
@@ -246,6 +247,8 @@ export function doctor(root) {
       add('sandbox Dockerfile', has(root, '.factory/sandbox/Dockerfile'), '.factory/sandbox/Dockerfile');
     }
   }
+  const { table, problems } = priceTable(cfg);
+  add('price table', !problems.length, problems.length ? problems.join('; ') : `prices as of ${table.as_of}`, false);
   add('gh authenticated', found.gh_authenticated, 'needed for issues and pull requests', false);
   add('origin remote', !!found.remote, found.remote || 'no remote: PRs cannot be opened', false);
   return { ok: checks.every((c) => c.ok || !c.required), checks };

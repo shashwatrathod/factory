@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import { FactoryError, parseArgs, repoRoot, readJson, git, matchAny } from '../lib/util.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import * as runs from '../lib/run.mjs';
+import { readSummary, refreshCost } from '../lib/cost.mjs';
+import { settleLedger, reportData } from '../lib/ledger.mjs';
 import { runGates, revertCheck, recordVerdict, workdirOf } from '../lib/quality.mjs';
 import * as sandbox from '../lib/sandbox.mjs';
 import { claim, revisePr, reviseLocal } from '../lib/claim.mjs';
@@ -19,6 +21,8 @@ const HELP = `factoryctl: state, gates and sandbox for the software factory
   run stage start|end <stage> [--status ok|fail|skipped] [--note <text>]
   run set key=value ...               arch_needed, slices, pr, approved_paths
   check-stop
+  cost [--run <id>] [--json] [--force]  tokens and USD of a run, by stage, agent and model
+  report [--json] [--since <date>] [--reprice]  cost of every recorded run
   gate request|status|wait|decide <name> [approve|reject] [--comment <t>] [--timeout <sec>]
   gates fast|full|deep                quality gates, ends with the FACTORY_GATES line
   revise --pr <n> | --run <id>        queue the revise stage for a factory PR or local branch
@@ -37,9 +41,53 @@ const answersFrom = (value) => {
   return JSON.parse(text);
 };
 
+// The cost snapshot and the ledger step never change stdout or an exit code: a failure is a warning on stderr.
+function snapshot(root, id) {
+  try { refreshCost(root, id, { waitMs: 0 }); } catch (e) { console.error(`warning: cost refresh failed: ${e.message}`); }
+}
+
+function settle(root, opts) {
+  try {
+    for (const e of settleLedger(root, opts).errors) console.error(`warning: ledger step failed for run ${e.run}: ${e.message}`);
+  } catch (e) {
+    console.error(`warning: ledger step failed: ${e.message}`);
+  }
+}
+
+const usd = (v) => (typeof v === 'number' ? `$${v.toFixed(4)}` : '$n/a');
+const assumedLine = (a) => `assumed: ${a.replace(/\.cache_read$/, '')} cache_read rate is assumed (0.1x input)`;
+const notes = (d) => [
+  ...(d.unpriced.length ? [`unpriced: ${d.unpriced.join(', ')}  (tokens counted, cost not in the total)`] : []),
+  ...d.assumed.map(assumedLine),
+  ...(d.problems.length ? ['problems:', ...d.problems.map((p) => `  - ${p}`)] : []),
+];
+
+function costText(run, s, refresh) {
+  const t = s.tokens;
+  const group = (title, map) => [`by ${title}:`, ...Object.entries(map).map(([k, v]) => `  ${k}  ${v.messages} messages  ${usd(v.usd)}`)];
+  return [
+    `run ${run.id} (${run.status})`,
+    `coverage: ${s.coverage}  transcripts: ${s.transcripts}  messages: ${s.messages}  malformed lines skipped: ${s.skipped_lines.malformed}`,
+    `tokens: input ${t.input}, output ${t.output}, cache read ${t.cache_read}, cache write 5m ${t.cache_write_5m}, cache write 1h ${t.cache_write_1h}`,
+    `cost: ${usd(s.usd)}  (prices as of ${s.as_of})`,
+    ...group('stage', s.by_stage), ...group('agent', s.by_agent), ...group('model', s.by_model),
+    ...notes(s),
+    `refresh: ${refresh}`,
+  ];
+}
+
+function reportText(d) {
+  const out = [`cost report (prices as of ${d.as_of}${d.repriced ? ', repriced' : ''})`];
+  if (!d.runs.length) return [...out, 'no runs recorded yet'];
+  for (const r of d.runs) out.push(`${r.run}  ${r.status}  ${r.coverage}  ${r.messages} messages  ${usd(r.usd)}  ${r.task.slice(0, 40)}`);
+  const t = d.totals;
+  return [...out, `total: ${t.runs} runs (${t.settled} settled, ${t.unsettled} unsettled), ${usd(t.usd)}, ${t.runs_without_cost} without cost data`, ...notes(d)];
+}
+
 function statusText(root) {
   const cfg = loadConfig(root);
   runs.syncRuns(root);
+  settle(root);
   const all = runs.listRuns(root);
   const line = (r, extra = '') => `  ${r.id}  ${r.task.slice(0, 60)}${extra}`;
   const gated = all.filter((r) => r.status === 'awaiting_human');
@@ -109,6 +157,7 @@ async function main(argv) {
     case 'run': {
       if (sub === 'new') {
         const stop = runs.checkStop(root);
+        settle(root);
         if (stop.length) throw new FactoryError(`STOP: ${stop.join('; ')}`, 2);
         const created = runs.newRun(root, {
           task: typeof flags.task === 'string' ? flags.task : more[0],
@@ -120,9 +169,14 @@ async function main(argv) {
       }
       if (sub === 'list') return print(runs.listRuns(root).map((r) => ({ id: r.id, status: r.status, task: r.task, pr: r.pr })));
       if (sub === 'use') { runs.setCurrent(root, more[0]); return print(`current run: ${more[0]}`); }
-      if (sub === 'sync') { runs.syncRuns(root); return print('synced'); }
+      if (sub === 'sync') { runs.syncRuns(root); settle(root); return print('synced'); }
       if (sub === 'show') return print(run());
-      if (sub === 'next') return print(runs.nextAction(root, run()));
+      if (sub === 'next') {
+        const r = run();
+        print(runs.nextAction(root, r));
+        snapshot(root, r.id);
+        return;
+      }
       if (sub === 'trigger') return print(runs.nextAction(root, runs.trigger(root, run(), more[0])));
       if (sub === 'block') return print(runs.blockRun(root, run(), more.join(' ') || 'blocked'));
       if (sub === 'retry') { const r = runs.retry(root, run()); return print(runs.nextAction(root, r)); }
@@ -138,7 +192,9 @@ async function main(argv) {
         if (op === 'start') return print(runs.startStage(root, run(), id));
         if (op === 'end') {
           const r = runs.endStage(root, run(), id, { status: flags.status || 'ok', note: typeof flags.note === 'string' ? flags.note : '' });
-          return print({ status: r.status, reason: r.reason, stage: r.stages.find((s) => s.id === id).status });
+          print({ status: r.status, reason: r.reason, stage: r.stages.find((s) => s.id === id).status });
+          snapshot(root, r.id);
+          return;
         }
       }
       if (sub === 'set') {
@@ -166,10 +222,31 @@ async function main(argv) {
     }
 
     case 'check-stop': {
-      const reasons = runs.checkStop(root, maybeRun());
+      const current = maybeRun();
+      const reasons = runs.checkStop(root, current);
+      settle(root);
       print(reasons.length ? `STOP: ${reasons.join('; ')}` : 'ok');
       process.exitCode = reasons.length ? 2 : 0;
+      if (current) snapshot(root, current.id);
       return;
+    }
+
+    case 'cost': {
+      const res = refreshCost(root, runId, { force: !!flags.force, waitMs: 3000 });
+      if (res.status === 'busy') throw new FactoryError(`cost refresh for run ${res.run} is busy (another process holds cost/refresh.lock); try again`);
+      const summary = readSummary(root, res.run);
+      if (flags.json) return print({ ...summary, refresh: res.status });
+      const lines = costText(run(), summary, res.status);
+      if (res.status === 'kept') lines.push(`kept the stored summary: ${res.reason === 'missing_transcript' ? 'a transcript file is no longer there' : 'the new scan found fewer messages or transcripts than the stored one'}; run cost --force to replace it`);
+      return print(lines.join('\n'));
+    }
+
+    case 'report': {
+      if (flags.since !== undefined && Number.isNaN(Date.parse(flags.since))) throw new FactoryError('--since must be a date such as 2026-11-03');
+      try { runs.syncRuns(root); } catch (e) { console.error(`warning: sync failed: ${e.message}`); }
+      settle(root, { backfill: true });
+      const data = reportData(root, { since: flags.since ?? null, reprice: !!flags.reprice });
+      return print(flags.json ? data : reportText(data).join('\n'));
     }
 
     case 'gate': {
