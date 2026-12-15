@@ -4,7 +4,7 @@ import { loadConfig } from '../lib/config.mjs';
 import * as runs from '../lib/run.mjs';
 import { runGates, revertCheck, recordVerdict, workdirOf } from '../lib/quality.mjs';
 import * as sandbox from '../lib/sandbox.mjs';
-import { claim, revisePr } from '../lib/claim.mjs';
+import { claim, revisePr, reviseLocal } from '../lib/claim.mjs';
 import { handleHook } from '../lib/hook.mjs';
 import * as init from '../lib/init.mjs';
 import { serve } from '../lib/dashboard.mjs';
@@ -21,7 +21,7 @@ const HELP = `factoryctl: state, gates and sandbox for the software factory
   check-stop
   gate request|status|wait|decide <name> [approve|reject] [--comment <t>] [--timeout <sec>]
   gates fast|full|deep                quality gates, ends with the FACTORY_GATES line
-  revise --pr <n>                     queue the revise stage for a factory PR
+  revise --pr <n> | --run <id>        queue the revise stage for a factory PR or local branch
   claim | diff | revert-check | verdict <verify|critique> ACCEPT|REJECT --findings <text>
   sandbox build|deps|exec|ps|shell|clean [-- <command>]
   event <type> --data <json>
@@ -160,8 +160,8 @@ async function main(argv) {
     }
 
     case 'revise': {
-      if (!flags.pr) throw new FactoryError('usage: revise --pr <number>');
-      const r = revisePr(root, flags.pr, { unattended: !!flags.unattended });
+      if (!flags.pr && typeof flags.run !== 'string') throw new FactoryError('usage: revise --pr <number> | revise --run <id>');
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended }) : reviseLocal(root, flags.run);
       return print(runs.nextAction(root, r));
     }
 

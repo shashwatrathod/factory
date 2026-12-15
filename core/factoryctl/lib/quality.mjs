@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FactoryError, git, writeJson, now } from './util.mjs';
 import { loadConfig } from './config.mjs';
-import { addEvent, blockRun, changedFiles, runDir, saveRun } from './run.mjs';
+import { addEvent, blockRun, changedFiles, fingerprint, runDir, saveRun } from './run.mjs';
 import { execute, executionMode, isTestFile } from './sandbox.mjs';
 
 export const workdirOf = (root, run) => (run?.worktree && fs.existsSync(run.worktree) ? run.worktree : root);
@@ -53,7 +53,7 @@ export function runGates(root, level, run = null, { echo = true } = {}) {
     const n = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
     writeJson(path.join(dir, `${level}-${n}.json`), result);
     addEvent(root, run.id, 'gates.result', { line: result.line, status: result.status });
-    if (level !== 'fast') run.gate = { status: result.status, level, line: result.line };
+    if (level !== 'fast') run.gate = { status: result.status, level, line: result.line, tree: fingerprint(root, run) };
     saveRun(root, run);
 
     const stage = run.stages.find((s) => s.status === 'running');
@@ -81,7 +81,7 @@ export function revertCheck(root, run) {
   const tests = changed.filter((f) => isTestFile(f, cfg) && fs.existsSync(path.join(run.worktree, f)));
   const code = changed.filter((f) => !isTestFile(f, cfg));
   const done = (result, detail) => {
-    run.revert_check = { result, detail, tests, ts: now() };
+    run.revert_check = { result, detail, tests, ts: now(), tree: fingerprint(root, run) };
     saveRun(root, run);
     addEvent(root, run.id, 'revert_check', run.revert_check);
     return run.revert_check;
@@ -113,12 +113,15 @@ export function recordVerdict(root, run, stageId, verdict, findings) {
   const stage = run.stages.find((s) => s.id === stageId);
   if (!stage) throw new FactoryError(`unknown stage ${stageId}`);
   if (!['ACCEPT', 'REJECT'].includes(verdict)) throw new FactoryError('verdict must be ACCEPT or REJECT');
+  const tree = fingerprint(root, run);
   if (verdict === 'ACCEPT' && stageId === 'verify') {
     if (run.gate?.status !== 'GREEN') throw new FactoryError('cannot ACCEPT while the last full gate run is not GREEN', 2);
     if (run.revert_check?.result !== 'PASS' && run.revert_check?.result !== 'N/A')
       throw new FactoryError('cannot ACCEPT without a passing revert-check', 2);
+    if ((run.gate.tree ?? null) !== tree || (run.revert_check.tree ?? null) !== tree)
+      throw new FactoryError('cannot ACCEPT: files changed after the gates or the revert-check; run both again', 2);
   }
-  stage.verdict = { verdict, findings, ts: now() };
+  stage.verdict = { verdict, findings, ts: now(), tree };
   writeJson(path.join(runDir(root, run.id), `${stageId}.json`), stage.verdict);
   saveRun(root, run);
   addEvent(root, run.id, 'verdict', { verdict, findings }, { stage: stageId });

@@ -7,6 +7,20 @@ import { addEvent, currentId, loadRun } from './run.mjs';
 const PROTECTED = ['docs/factory/CHARTER.md', '.factory/factory.yaml', '.factory/current'];
 const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
 
+// `2>&1` and `>/dev/null` change no file.
+const HARMLESS_REDIRECT = /(?:\d|&)?>>?\s*(?:&\d|\/dev\/null)/g;
+
+/** Whether a shell segment writes to a path matching `test`. Reading or copying from it is fine. */
+function writesTo(segment, test) {
+  const s = segment.replace(HARMLESS_REDIRECT, ' ');
+  const redirected = [...s.matchAll(/>>?\s*["']?([^\s"'<>;&|()]+)/g)].map((m) => m[1]);
+  if (redirected.some(test)) return true;
+  const words = s.split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, '')).filter(Boolean);
+  if (/\b(tee|mv|rm|truncate|dd|writeFile\w*)\b/.test(s) || /\bsed\b.*\s(-i|--in-place)/.test(s)) return words.some(test);
+  if (/\bcp\b/.test(s)) return test(words.filter((w) => !w.startsWith('-') && !w.includes('>')).pop() || '');
+  return false;
+}
+
 const defaultBranches = (cwd) => {
   const head = git(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true });
   return [...new Set(['main', 'master', head?.replace(/^origin\//, '')].filter(Boolean))];
@@ -34,9 +48,8 @@ export function guardCommand(command, { cwd } = {}) {
     }
     if (/\bgit\b(\s+-C\s+\S+)?\s+merge\b(?!-)/.test(seg) && !/--abort/.test(seg) && defaultBranches(cwd).includes(current()))
       return 'merging into the default branch is not allowed';
-    const writes = /(>|\btee\b|\bsed\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|writeFile)/.test(seg);
-    if (writes && PROTECTED.some((p) => seg.includes(p))) return 'the charter and factory config are human-owned';
-    if (writes && STATE_FILES.test(seg)) return 'run state is changed only through factoryctl';
+    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)))) return 'the charter and factory config are human-owned';
+    if (writesTo(seg, (w) => STATE_FILES.test(w))) return 'run state is changed only through factoryctl';
   }
   return null;
 }
@@ -52,7 +65,9 @@ export function humanDecision(command) {
 
 export function guardPath(file, root) {
   const rel = path.relative(root, path.resolve(root, file));
-  if (PROTECTED.includes(rel)) return 'the charter and factory config are human-owned';
+  // A worktree copy of a human-owned file ends up in the diff, so it is just as protected.
+  const inRepo = rel.replace(/^\.factory\/worktrees\/[^/]+\//, '');
+  if (PROTECTED.includes(inRepo)) return 'the charter and factory config are human-owned';
   if (STATE_FILES.test(rel)) return 'run state is changed only through factoryctl';
   return null;
 }

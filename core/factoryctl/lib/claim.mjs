@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { FactoryError, git, sh, slugify, writeFile } from './util.mjs';
-import { addEvent, listRuns, newRun, runDir, saveRun, setCurrent, trigger } from './run.mjs';
+import { addEvent, listRuns, loadRun, newRun, runDir, saveRun, setCurrent, trigger } from './run.mjs';
 
 function addAdr(root, run, worktree) {
   const adr = path.join(runDir(root, run.id), 'arch', 'ADR.md');
@@ -79,5 +79,14 @@ export function revisePr(root, number, { unattended = false } = {}) {
     saveRun(root, run);
     addEvent(root, run.id, 'run.adopted', { pr: pr.url });
   }
+  return trigger(root, run, 'changes_requested');
+}
+
+/** Queues the revise stage for a run whose "PR" is a local branch. */
+export function reviseLocal(root, id) {
+  const run = loadRun(root, id);
+  if (!run.pr?.startsWith('local:')) throw new FactoryError('this run has no local branch to revise; use revise --pr <number>');
+  if (!run.worktree || !fs.existsSync(run.worktree)) throw new FactoryError(`the worktree for ${id} is gone`);
+  setCurrent(root, run.id);
   return trigger(root, run, 'changes_requested');
 }

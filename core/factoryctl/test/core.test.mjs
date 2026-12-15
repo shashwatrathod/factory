@@ -8,7 +8,7 @@ import { loadConfig } from '../lib/config.mjs';
 import * as runs from '../lib/run.mjs';
 import { guardCommand, guardPath, handleHook } from '../lib/hook.mjs';
 import { runGates, revertCheck, recordVerdict } from '../lib/quality.mjs';
-import { claim } from '../lib/claim.mjs';
+import { claim, reviseLocal } from '../lib/claim.mjs';
 import * as init from '../lib/init.mjs';
 import { createServer, confined } from '../lib/dashboard.mjs';
 
@@ -232,4 +232,72 @@ test('a blocked run moves only through retry, and human decisions are never sile
   run.unattended = true;
   runs.saveRun(root, run);
   assert.equal(hook('node factoryctl.mjs gate decide spec approve').code, 2);
+});
+
+test('the guard allows reading and copying from human-owned files', (t) => {
+  const root = repo(t);
+  for (const command of ['cat docs/factory/CHARTER.md 2>/dev/null', 'cat .factory/factory.yaml 2>&1', 'grep -c x docs/factory/CHARTER.md > /tmp/n',
+    'cp docs/factory/CHARTER.md /tmp/copy', 'ls docs/factory/CHARTER.md >/dev/null 2>&1']) {
+    assert.equal(guardCommand(command, { cwd: root }), null, command);
+  }
+  for (const command of ['cp /tmp/x docs/factory/CHARTER.md', 'cat x >> .factory/factory.yaml', 'rm docs/factory/CHARTER.md', 'mv .factory/factory.yaml /tmp/y']) {
+    assert.ok(guardCommand(command, { cwd: root }), command);
+  }
+  assert.ok(guardPath(path.join(root, '.factory/worktrees/r1/docs/factory/CHARTER.md'), root));
+});
+
+/** A run that has passed implement once, with a claimed worktree. */
+function implemented(t) {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: false });
+  claim(root, run);
+  runs.startStage(root, run, 'implement');
+  write(run.worktree, 'test/need.txt', 'x');
+  write(run.worktree, 'src/feature.txt', 'done');
+  runGates(root, 'full', run, { echo: false });
+  return { root, run };
+}
+
+test('gate results and verdicts do not survive an edit', (t) => {
+  const { root, run } = implemented(t);
+  git(run.worktree, 'add', '-A');
+  git(run.worktree, 'commit', '-qm', 'work');
+  runs.endStage(root, run, 'implement');
+  runs.startStage(root, run, 'verify');
+  revertCheck(root, run);
+  write(run.worktree, 'src/feature.txt', 'changed');
+  assert.throws(() => recordVerdict(root, run, 'verify', 'ACCEPT', ''), /files changed/);
+});
+
+test('a rejected change needs fresh gates', (t) => {
+  const { root, run } = implemented(t);
+  runs.endStage(root, run, 'implement');
+  runs.startStage(root, run, 'verify');
+  runs.endStage(root, run, 'verify', { status: 'fail' });
+  runs.startStage(root, run, 'implement');
+  assert.throws(() => runs.endStage(root, run, 'implement'), /not GREEN/);
+});
+
+test('a change to the charter cannot pass implement', (t) => {
+  const { root, run } = implemented(t);
+  write(run.worktree, 'docs/factory/CHARTER.md', 'anything goes');
+  runGates(root, 'full', run, { echo: false });
+  assert.throws(() => runs.endStage(root, run, 'implement'), /human-owned/);
+});
+
+test('a local branch can be revised, and leaves the queue once merged', (t) => {
+  const { root, run } = implemented(t);
+  git(run.worktree, 'add', '-A');
+  git(run.worktree, 'commit', '-qm', 'work');
+  Object.assign(run, { pr: `local:${run.branch}`, status: 'pr_open' });
+  runs.saveRun(root, run);
+  runs.syncRuns(root);
+  assert.equal(runs.loadRun(root, run.id).status, 'pr_open');
+  assert.equal(reviseLocal(root, run.id).status, 'running');
+  const again = runs.loadRun(root, run.id);
+  again.status = 'pr_open';
+  runs.saveRun(root, again);
+  git(root, 'merge', '-q', '--no-edit', run.branch);
+  runs.syncRuns(root);
+  assert.equal(runs.loadRun(root, run.id).reason, 'merged');
 });

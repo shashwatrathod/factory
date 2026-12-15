@@ -7551,6 +7551,7 @@ function loadConfig(root) {
 // core/factoryctl/lib/run.mjs
 import fs3 from "node:fs";
 import path3 from "node:path";
+import crypto from "node:crypto";
 var runsDir = (root) => path3.join(root, ".factory", "runs");
 var runDir = (root, id) => path3.join(runsDir(root), id);
 var currentFile = (root) => path3.join(root, ".factory", "current");
@@ -7634,10 +7635,21 @@ var stageOf = (run, id) => {
 };
 function changedFiles(root, run) {
   if (!run.worktree || !fs3.existsSync(run.worktree)) return [];
-  const tracked = git(run.worktree, ["diff", "--name-only", run.base], { allowFail: true }) || "";
+  const tracked = git(run.worktree, ["diff", "--name-only", "--no-renames", run.base], { allowFail: true }) || "";
   const untracked = git(run.worktree, ["ls-files", "--others", "--exclude-standard"], { allowFail: true }) || "";
   return [...new Set([...tracked.split("\n"), ...untracked.split("\n")].filter(Boolean))];
 }
+function fingerprint(root, run) {
+  if (!run.worktree || !fs3.existsSync(run.worktree)) return null;
+  const hash = crypto.createHash("sha256");
+  for (const file of changedFiles(root, run).sort()) {
+    const full = path3.join(run.worktree, file);
+    hash.update(`${file}\0`);
+    hash.update(fs3.existsSync(full) && fs3.statSync(full).isFile() ? fs3.readFileSync(full) : "deleted");
+  }
+  return hash.digest("hex");
+}
+var HUMAN_OWNED = ["docs/factory/CHARTER.md", ".factory/factory.yaml"];
 function diffLines(run, cfg) {
   if (!run.worktree || !fs3.existsSync(run.worktree)) return 0;
   const exclude = [...cfg.paths.tests, ...cfg.paths.generated, "docs/factory/decisions/**"];
@@ -7707,6 +7719,10 @@ function startStage(root, run, id) {
   stage.iterations += 1;
   stage.red = 0;
   stage.verdict = null;
+  if (id === "implement" || id === "revise") {
+    run.gate = null;
+    run.revert_check = null;
+  }
   stage.started = now();
   stage.ended = null;
   run.status = "running";
@@ -7720,17 +7736,25 @@ function unmet(root, run, stage, cfg) {
   if (stage.id === "architect" && run.arch_needed && !fs3.existsSync(path3.join(runDir(root, run.id), ARTIFACTS.architect)))
     return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
   if (stage.id === "spec" && !fs3.existsSync(path3.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
-  if (stage.id === "implement" && run.gate?.status !== "GREEN") return "the last full gate run is not GREEN";
+  const tree = fingerprint(root, run);
+  const stale = (evidence) => (evidence?.tree ?? null) !== tree;
+  if (stage.id === "implement" || stage.id === "revise") {
+    if (run.gate?.status !== "GREEN") return "the last full gate run is not GREEN";
+    if (stale(run.gate)) return "files changed after the last full gate run; run the gates again";
+    const owned = changedFiles(root, run).filter((f) => HUMAN_OWNED.includes(f));
+    if (owned.length) return `the change edits human-owned files: ${owned.join(", ")}`;
+  }
   if (stage.id === "implement" && diffLines(run, cfg) > cfg.limits.max_diff_lines)
     return `diff has ${diffLines(run, cfg)} non-test lines, over limits.max_diff_lines=${cfg.limits.max_diff_lines}`;
-  if ((stage.id === "verify" || stage.id === "critique") && stage.verdict?.verdict !== "ACCEPT")
-    return `no ACCEPT verdict recorded for ${stage.id}`;
-  if (stage.id === "pr" && !run.pr) return "record the PR first: run set pr=<url>";
-  if (stage.id === "revise") {
-    if (run.gate?.status !== "GREEN") return "the last full gate run is not GREEN";
-    const verify = run.stages.find((x) => x.id === "verify");
-    if (verify && verify.enabled !== false && verify.verdict?.verdict !== "ACCEPT") return "verify has not accepted the revised change";
+  if (stage.id === "verify" || stage.id === "critique") {
+    if (stage.verdict?.verdict !== "ACCEPT") return `no ACCEPT verdict recorded for ${stage.id}`;
+    if (stale(stage.verdict)) return "files changed after the verdict; verify again";
   }
+  const verify = run.stages.find((x) => x.id === "verify");
+  const needsVerify = (stage.id === "pr" || stage.id === "revise") && verify && verify.enabled !== false && verify.status !== "skipped";
+  if (needsVerify && verify.verdict && stale(verify.verdict)) return "files changed after verify accepted them";
+  if (stage.id === "revise" && needsVerify && verify.verdict?.verdict !== "ACCEPT") return "verify has not accepted the revised change";
+  if (stage.id === "pr" && !run.pr) return "record the PR first: run set pr=<url>";
   return null;
 }
 function endStage(root, run, id, { status = "ok", note = "" } = {}) {
@@ -7835,6 +7859,14 @@ function nextAction(root, run) {
   }
 }
 function syncRuns(root) {
+  for (const run of listRuns(root).filter((r) => r.status === "pr_open" && r.pr?.startsWith("local:") && r.branch)) {
+    const tip = git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${run.branch}`], { allowFail: true });
+    const merged = tip && tip !== run.base && git(root, ["merge-base", "--is-ancestor", tip, run.base_branch], { allowFail: true }) !== null;
+    if (tip && !merged) continue;
+    run.status = "done";
+    run.reason = merged ? "merged" : "closed";
+    saveRun(root, run);
+  }
   for (const run of listRuns(root).filter((r) => r.status === "pr_open" && /^https:\/\//.test(r.pr || ""))) {
     const res = sh("gh", ["pr", "view", run.pr, "--json", "state,reviewDecision"], { cwd: root });
     if (res.status !== 0) continue;
@@ -7886,7 +7918,7 @@ import path5 from "node:path";
 // core/factoryctl/lib/sandbox.mjs
 import fs4 from "node:fs";
 import path4 from "node:path";
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 import { spawnSync as spawnSync2 } from "node:child_process";
 var LOCKFILES = [
   "package-lock.json",
@@ -7914,9 +7946,9 @@ function executionMode(cfg) {
   if (cfg.execution.mode === "auto") return "host";
   return "unavailable";
 }
-var repoName = (root) => `${slugify(path4.basename(root), 30)}-${crypto.createHash("sha256").update(root).digest("hex").slice(0, 6)}`;
+var repoName = (root) => `${slugify(path4.basename(root), 30)}-${crypto2.createHash("sha256").update(root).digest("hex").slice(0, 6)}`;
 function hashFiles(files) {
-  const h = crypto.createHash("sha256");
+  const h = crypto2.createHash("sha256");
   for (const f of files) if (fs4.existsSync(f)) h.update(path4.basename(f)).update(fs4.readFileSync(f));
   return h.digest("hex").slice(0, 12);
 }
@@ -8092,7 +8124,7 @@ function runGates(root, level, run = null, { echo = true } = {}) {
     const n = fs5.existsSync(dir) ? fs5.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
     writeJson(path5.join(dir, `${level}-${n}.json`), result);
     addEvent(root, run.id, "gates.result", { line: result.line, status: result.status });
-    if (level !== "fast") run.gate = { status: result.status, level, line: result.line };
+    if (level !== "fast") run.gate = { status: result.status, level, line: result.line, tree: fingerprint(root, run) };
     saveRun(root, run);
     const stage = run.stages.find((s) => s.status === "running");
     if (result.status === "MISCONFIGURED" && cfg.stop_conditions.includes("gate_misconfigured")) {
@@ -8114,7 +8146,7 @@ function revertCheck(root, run) {
   const tests = changed.filter((f) => isTestFile(f, cfg) && fs5.existsSync(path5.join(run.worktree, f)));
   const code = changed.filter((f) => !isTestFile(f, cfg));
   const done = (result, detail2) => {
-    run.revert_check = { result, detail: detail2, tests, ts: now() };
+    run.revert_check = { result, detail: detail2, tests, ts: now(), tree: fingerprint(root, run) };
     saveRun(root, run);
     addEvent(root, run.id, "revert_check", run.revert_check);
     return run.revert_check;
@@ -8142,12 +8174,15 @@ function recordVerdict(root, run, stageId, verdict, findings) {
   const stage = run.stages.find((s) => s.id === stageId);
   if (!stage) throw new FactoryError(`unknown stage ${stageId}`);
   if (!["ACCEPT", "REJECT"].includes(verdict)) throw new FactoryError("verdict must be ACCEPT or REJECT");
+  const tree = fingerprint(root, run);
   if (verdict === "ACCEPT" && stageId === "verify") {
     if (run.gate?.status !== "GREEN") throw new FactoryError("cannot ACCEPT while the last full gate run is not GREEN", 2);
     if (run.revert_check?.result !== "PASS" && run.revert_check?.result !== "N/A")
       throw new FactoryError("cannot ACCEPT without a passing revert-check", 2);
+    if ((run.gate.tree ?? null) !== tree || (run.revert_check.tree ?? null) !== tree)
+      throw new FactoryError("cannot ACCEPT: files changed after the gates or the revert-check; run both again", 2);
   }
-  stage.verdict = { verdict, findings, ts: now() };
+  stage.verdict = { verdict, findings, ts: now(), tree };
   writeJson(path5.join(runDir(root, run.id), `${stageId}.json`), stage.verdict);
   saveRun(root, run);
   addEvent(root, run.id, "verdict", { verdict, findings }, { stage: stageId });
@@ -8223,12 +8258,29 @@ function revisePr(root, number, { unattended = false } = {}) {
   }
   return trigger(root, run, "changes_requested");
 }
+function reviseLocal(root, id) {
+  const run = loadRun(root, id);
+  if (!run.pr?.startsWith("local:")) throw new FactoryError("this run has no local branch to revise; use revise --pr <number>");
+  if (!run.worktree || !fs6.existsSync(run.worktree)) throw new FactoryError(`the worktree for ${id} is gone`);
+  setCurrent(root, run.id);
+  return trigger(root, run, "changes_requested");
+}
 
 // core/factoryctl/lib/hook.mjs
 import fs7 from "node:fs";
 import path7 from "node:path";
 var PROTECTED = ["docs/factory/CHARTER.md", ".factory/factory.yaml", ".factory/current"];
 var STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
+var HARMLESS_REDIRECT = /(?:\d|&)?>>?\s*(?:&\d|\/dev\/null)/g;
+function writesTo(segment, test) {
+  const s = segment.replace(HARMLESS_REDIRECT, " ");
+  const redirected = [...s.matchAll(/>>?\s*["']?([^\s"'<>;&|()]+)/g)].map((m) => m[1]);
+  if (redirected.some(test)) return true;
+  const words = s.split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, "")).filter(Boolean);
+  if (/\b(tee|mv|rm|truncate|dd|writeFile\w*)\b/.test(s) || /\bsed\b.*\s(-i|--in-place)/.test(s)) return words.some(test);
+  if (/\bcp\b/.test(s)) return test(words.filter((w) => !w.startsWith("-") && !w.includes(">")).pop() || "");
+  return false;
+}
 var defaultBranches = (cwd) => {
   const head = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { allowFail: true });
   return [...new Set(["main", "master", head?.replace(/^origin\//, "")].filter(Boolean))];
@@ -8251,9 +8303,8 @@ function guardCommand(command, { cwd } = {}) {
     }
     if (/\bgit\b(\s+-C\s+\S+)?\s+merge\b(?!-)/.test(seg) && !/--abort/.test(seg) && defaultBranches(cwd).includes(current()))
       return "merging into the default branch is not allowed";
-    const writes = /(>|\btee\b|\bsed\b.*\s-i|\bmv\b|\bcp\b|\brm\b|\btruncate\b|\bdd\b|writeFile)/.test(seg);
-    if (writes && PROTECTED.some((p) => seg.includes(p))) return "the charter and factory config are human-owned";
-    if (writes && STATE_FILES.test(seg)) return "run state is changed only through factoryctl";
+    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)))) return "the charter and factory config are human-owned";
+    if (writesTo(seg, (w) => STATE_FILES.test(w))) return "run state is changed only through factoryctl";
   }
   return null;
 }
@@ -8266,7 +8317,8 @@ function humanDecision(command) {
 }
 function guardPath(file, root) {
   const rel = path7.relative(root, path7.resolve(root, file));
-  if (PROTECTED.includes(rel)) return "the charter and factory config are human-owned";
+  const inRepo = rel.replace(/^\.factory\/worktrees\/[^/]+\//, "");
+  if (PROTECTED.includes(inRepo)) return "the charter and factory config are human-owned";
   if (STATE_FILES.test(rel)) return "run state is changed only through factoryctl";
   return null;
 }
@@ -8556,7 +8608,7 @@ function doctor(root) {
 import fs9 from "node:fs";
 import path9 from "node:path";
 import http from "node:http";
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import { spawn } from "node:child_process";
 var TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 var TEXT = /\.(md|json|jsonl|log|txt)$/;
@@ -8624,7 +8676,7 @@ function resume(root, run) {
   addEvent(root, run.id, "resume.spawned", { command: cmd });
   return true;
 }
-function createServer(root, token = crypto2.randomBytes(18).toString("base64url")) {
+function createServer(root, token = crypto3.randomBytes(18).toString("base64url")) {
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Set();
   const send = (res, code, body, type = "application/json") => {
@@ -8640,7 +8692,7 @@ function createServer(root, token = crypto2.randomBytes(18).toString("base64url"
   const authorized = (req, url) => {
     const given = Buffer.from(String(req.headers["x-factory-token"] || url.searchParams.get("t") || ""));
     const want = Buffer.from(token);
-    return given.length === want.length && crypto2.timingSafeEqual(given, want);
+    return given.length === want.length && crypto3.timingSafeEqual(given, want);
   };
   const server = http.createServer((req, res) => {
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return send(res, 403, { error: "bad host" });
@@ -8737,7 +8789,7 @@ var HELP = `factoryctl: state, gates and sandbox for the software factory
   check-stop
   gate request|status|wait|decide <name> [approve|reject] [--comment <t>] [--timeout <sec>]
   gates fast|full|deep                quality gates, ends with the FACTORY_GATES line
-  revise --pr <n>                     queue the revise stage for a factory PR
+  revise --pr <n> | --run <id>        queue the revise stage for a factory PR or local branch
   claim | diff | revert-check | verdict <verify|critique> ACCEPT|REJECT --findings <text>
   sandbox build|deps|exec|ps|shell|clean [-- <command>]
   event <type> --data <json>
@@ -8878,8 +8930,8 @@ async function main(argv) {
       break;
     }
     case "revise": {
-      if (!flags.pr) throw new FactoryError("usage: revise --pr <number>");
-      const r = revisePr(root, flags.pr, { unattended: !!flags.unattended });
+      if (!flags.pr && typeof flags.run !== "string") throw new FactoryError("usage: revise --pr <number> | revise --run <id>");
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended }) : reviseLocal(root, flags.run);
       return print(nextAction(root, r));
     }
     case "check-stop": {

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
 import { loadConfig, TIERS } from './config.mjs';
 
@@ -101,10 +102,27 @@ const stageOf = (run, id) => {
 
 export function changedFiles(root, run) {
   if (!run.worktree || !fs.existsSync(run.worktree)) return [];
-  const tracked = git(run.worktree, ['diff', '--name-only', run.base], { allowFail: true }) || '';
+  const tracked = git(run.worktree, ['diff', '--name-only', '--no-renames', run.base], { allowFail: true }) || '';
   const untracked = git(run.worktree, ['ls-files', '--others', '--exclude-standard'], { allowFail: true }) || '';
   return [...new Set([...tracked.split('\n'), ...untracked.split('\n')].filter(Boolean))];
 }
+
+/**
+ * Identifies the state of the changed files, so gate results and verdicts cannot outlive an edit.
+ * Committing the same content does not change it.
+ */
+export function fingerprint(root, run) {
+  if (!run.worktree || !fs.existsSync(run.worktree)) return null;
+  const hash = crypto.createHash('sha256');
+  for (const file of changedFiles(root, run).sort()) {
+    const full = path.join(run.worktree, file);
+    hash.update(`${file}\0`);
+    hash.update(fs.existsSync(full) && fs.statSync(full).isFile() ? fs.readFileSync(full) : 'deleted');
+  }
+  return hash.digest('hex');
+}
+
+const HUMAN_OWNED = ['docs/factory/CHARTER.md', '.factory/factory.yaml'];
 
 export function diffLines(run, cfg) {
   if (!run.worktree || !fs.existsSync(run.worktree)) return 0;
@@ -188,6 +206,11 @@ export function startStage(root, run, id) {
   stage.iterations += 1;
   stage.red = 0;
   stage.verdict = null;
+  // New code needs new evidence: nothing from an earlier attempt counts.
+  if (id === 'implement' || id === 'revise') {
+    run.gate = null;
+    run.revert_check = null;
+  }
   stage.started = now();
   stage.ended = null;
   run.status = 'running';
@@ -203,17 +226,25 @@ function unmet(root, run, stage, cfg) {
   if (stage.id === 'architect' && run.arch_needed && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.architect)))
     return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
   if (stage.id === 'spec' && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
-  if (stage.id === 'implement' && run.gate?.status !== 'GREEN') return 'the last full gate run is not GREEN';
+  const tree = fingerprint(root, run);
+  const stale = (evidence) => (evidence?.tree ?? null) !== tree;
+  if (stage.id === 'implement' || stage.id === 'revise') {
+    if (run.gate?.status !== 'GREEN') return 'the last full gate run is not GREEN';
+    if (stale(run.gate)) return 'files changed after the last full gate run; run the gates again';
+    const owned = changedFiles(root, run).filter((f) => HUMAN_OWNED.includes(f));
+    if (owned.length) return `the change edits human-owned files: ${owned.join(', ')}`;
+  }
   if (stage.id === 'implement' && diffLines(run, cfg) > cfg.limits.max_diff_lines)
     return `diff has ${diffLines(run, cfg)} non-test lines, over limits.max_diff_lines=${cfg.limits.max_diff_lines}`;
-  if ((stage.id === 'verify' || stage.id === 'critique') && stage.verdict?.verdict !== 'ACCEPT')
-    return `no ACCEPT verdict recorded for ${stage.id}`;
-  if (stage.id === 'pr' && !run.pr) return 'record the PR first: run set pr=<url>';
-  if (stage.id === 'revise') {
-    if (run.gate?.status !== 'GREEN') return 'the last full gate run is not GREEN';
-    const verify = run.stages.find((x) => x.id === 'verify');
-    if (verify && verify.enabled !== false && verify.verdict?.verdict !== 'ACCEPT') return 'verify has not accepted the revised change';
+  if (stage.id === 'verify' || stage.id === 'critique') {
+    if (stage.verdict?.verdict !== 'ACCEPT') return `no ACCEPT verdict recorded for ${stage.id}`;
+    if (stale(stage.verdict)) return 'files changed after the verdict; verify again';
   }
+  const verify = run.stages.find((x) => x.id === 'verify');
+  const needsVerify = (stage.id === 'pr' || stage.id === 'revise') && verify && verify.enabled !== false && verify.status !== 'skipped';
+  if (needsVerify && verify.verdict && stale(verify.verdict)) return 'files changed after verify accepted them';
+  if (stage.id === 'revise' && needsVerify && verify.verdict?.verdict !== 'ACCEPT') return 'verify has not accepted the revised change';
+  if (stage.id === 'pr' && !run.pr) return 'record the PR first: run set pr=<url>';
   return null;
 }
 
@@ -332,6 +363,14 @@ export function nextAction(root, run) {
 
 /** Marks runs whose PR was merged or closed as done, so they leave the review queue. */
 export function syncRuns(root) {
+  for (const run of listRuns(root).filter((r) => r.status === 'pr_open' && r.pr?.startsWith('local:') && r.branch)) {
+    const tip = git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${run.branch}`], { allowFail: true });
+    const merged = tip && tip !== run.base && git(root, ['merge-base', '--is-ancestor', tip, run.base_branch], { allowFail: true }) !== null;
+    if (tip && !merged) continue;
+    run.status = 'done';
+    run.reason = merged ? 'merged' : 'closed';
+    saveRun(root, run);
+  }
   for (const run of listRuns(root).filter((r) => r.status === 'pr_open' && /^https:\/\//.test(r.pr || ''))) {
     const res = sh('gh', ['pr', 'view', run.pr, '--json', 'state,reviewDecision'], { cwd: root });
     if (res.status !== 0) continue;

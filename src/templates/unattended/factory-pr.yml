@@ -9,7 +9,7 @@ jobs:
   revise:
     # Only reviews by people with write access, on the factory's own branches in this repository.
     if: >-
-      github.event.review.state == 'changes_requested' &&
+      (github.event.review.state == 'changes_requested' || startsWith(github.event.review.body, '/factory revise')) &&
       startsWith(github.event.pull_request.head.ref, 'factory/') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
