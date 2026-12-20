@@ -1,7 +1,8 @@
 // The run drawer: Agents, Documents, Gates, Cost and Log for one run. Plain browser JavaScript, no dependencies.
 // The `render*` functions return HTML strings and escape everything they insert; `createDrawer` is the only part
 // that touches an element, and only the one it is given. Every request is built from `apiBase`.
-import { markdown } from './markdown.js';
+// markdown.js is one of the classic page's files and central mode answers 404 for it, so it is never imported
+// statically (a failed static import would stop the whole board): `loadMarkdown` fetches it on demand.
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -61,8 +62,20 @@ export async function loadTexts(api, apiBase, id, files) {
   return out;
 }
 
-/** markdown.js escapes first; links other than https:// are reduced to their text. */
-const markup = (text) => markdown(text).replace(/<a href="(?!https:\/\/)[^"]*"[^>]*>(.*?)<\/a>/g, '$1');
+let loaded = null;
+/**
+ * The markdown renderer from markdown.js, or null when it cannot be loaded (central mode serves no classic files).
+ * The attempt is made once per page.
+ */
+export const loadMarkdown = () => (loaded ??= import('./markdown.js').then((m) => m.markdown, () => null));
+
+/**
+ * `render` is markdown.js's function (it escapes first; links other than https:// are reduced to their text),
+ * or null: the text is then shown escaped and preformatted. Undefined means the renderer is still loading.
+ */
+const markup = (text, render) => (render
+  ? `<div class="md">${render(text).replace(/<a href="(?!https:\/\/)[^"]*"[^>]*>(.*?)<\/a>/g, '$1')}</div>`
+  : `<pre class="plain">${esc(text)}</pre>`);
 
 function docsTab(sel, ui) {
   if (!sel.list.length) return '<p class="empty">No documents yet.</p>';
@@ -73,7 +86,8 @@ function docsTab(sel, ui) {
   ].join('');
   const panes = sel.files.map((f) => {
     const t = ui.texts?.[f];
-    const body = !t ? '<p class="empty">Loading…</p>' : t.error !== undefined ? `<p class="empty">Could not load this file: ${esc(t.error)}</p>` : `<div class="md">${markup(t.text)}</div>`;
+    const waiting = !t || (t.error === undefined && ui.markdown === undefined);
+    const body = waiting ? '<p class="empty">Loading…</p>' : t.error !== undefined ? `<p class="empty">Could not load this file: ${esc(t.error)}</p>` : markup(t.text, ui.markdown);
     return `<article class="doc"><small>${esc(f)}</small>${body}</article>`;
   });
   return `<div class="row wrap">${picker}</div>\n<div class="panes">${panes.join('\n')}</div>`;
@@ -190,10 +204,10 @@ ${ui.note ? `<p class="banner" role="alert">${esc(ui.note)}</p>` : ''}${d.reason
  * typing in the drawer (a passive repaint then waits). `open(id)` shows the run once `show(detail)` delivers it;
  * clicks arrive as `click(dataset)`. After `stop()` it requests and writes nothing, and answers still in flight are dropped.
  */
-export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold = () => false, onClose = () => {} }) {
-  let [stopped, run, detail, gen, columns] = [false, null, null, 0, []];
-  let ui = newUi();
-  const fresh = () => newUi({ drafts, draftKey: keyOf, columns, now });
+export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold = () => false, onClose = () => {}, loadMarkdown: load = loadMarkdown }) {
+  let [stopped, run, detail, gen, columns, markdown] = [false, null, null, 0, [], undefined];
+  let [ui, asking] = [newUi(), null];
+  const fresh = () => newUi({ drafts, draftKey: keyOf, columns, now, markdown });
 
   function paint(active = false) {
     if (stopped || !run || (!active && hold())) return;
@@ -208,8 +222,10 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     let changed = false;
     const same = (a, b) => a?.text === b.text && a?.error === b.error && a?.file === b.file;
     if (ui.tab === 'documents' && ui.files.length) {
-      const got = await loadTexts(api, apiBase, run, ui.files);
+      asking ??= (async () => { try { markdown = (await load()) || null; } catch { markdown = null; } })();
+      const [got] = await Promise.all([loadTexts(api, apiBase, run, ui.files), markdown === undefined ? asking : null]);
       if (stopped || mine !== gen) return;
+      if (ui.markdown !== markdown) [ui.markdown, changed] = [markdown, true];
       for (const [f, v] of Object.entries(got)) if (!same(ui.texts[f], v)) [ui.texts[f], changed] = [v, true];
     }
     if (ui.tab === 'log' && ui.log) {

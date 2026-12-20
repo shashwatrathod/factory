@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderBoard, renderNeeds, paint, decide, shouldHoldRender, createRefetcher, createController, draftKey, duration } from '../dashboard/board.js';
 import { renderDrawer, pickDocs, createDrawer, loadTexts, newUi } from '../dashboard/drawer.js';
+import { markdown } from '../dashboard/markdown.js';
 
 const DASH = fileURLToPath(new URL('../dashboard', import.meta.url));
 const NOW = '2026-12-15T12:00:00.000Z';
@@ -676,7 +677,7 @@ test('board B-28 document picker rules', async () => {
     assert.deepEqual(got['gone.md'], { error: 'not found' });
     assert.ok(got['arch/ARCHITECTURE.md'].text.startsWith('# Title'));
   }
-  const ui = newUi({ files: ['arch/ARCHITECTURE.md', 'gone.md'], texts: { 'arch/ARCHITECTURE.md': { text: '# Title\n\n- item <b>x</b> [ok](https://a.b/c) [no](http://a.b/c)\n```\n<script>x</script>\n```' }, 'gone.md': { error: 'not found <b>' } } });
+  const ui = newUi({ markdown, files: ['arch/ARCHITECTURE.md', 'gone.md'], texts: { 'arch/ARCHITECTURE.md': { text: '# Title\n\n- item <b>x</b> [ok](https://a.b/c) [no](http://a.b/c)\n```\n<script>x</script>\n```' }, 'gone.md': { error: 'not found <b>' } } });
   const html = renderDrawer(detail({ artifacts: ['arch/ARCHITECTURE.md', 'gone.md'] }), { ...ui, tab: 'documents' });
   assert.ok(html.includes('<h3>Title</h3>') && html.includes('<li>item &lt;b&gt;x&lt;/b&gt;'), 'rendered by markdown.js');
   assert.ok(html.includes('href="https://a.b/c"') && !html.includes('http://a.b/c'), 'only https links survive');
@@ -685,4 +686,71 @@ test('board B-28 document picker rules', async () => {
   assert.ok(renderDrawer(detail({ artifacts: md }), { ...newUi({ files: ['spec/SPEC.md'] }), tab: 'documents' }).includes('Loading'), 'a document not fetched yet');
   assert.ok(renderDrawer(detail({ artifacts: [] }), { ...newUi(), tab: 'documents' }).includes('No documents yet'));
   assert.ok(renderDrawer(detail({ artifacts: md }), { ...newUi(), tab: 'documents' }).includes('compare approaches'));
+});
+
+// ---- slice 5 fix: the board must not depend on the classic files ------------------------------------------
+
+const CLASSIC_FILES = ['markdown.js', 'index.html', 'app.js', 'styles.css'];
+
+/** Every dashboard module reachable from `entry` through static imports (`import ... from 'x'` and `import 'x'`; `import()` is not static). */
+function staticGraph(entry) {
+  const seen = new Set();
+  const edges = [];
+  const walk = (name) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const src = fs.readFileSync(path.join(DASH, name), 'utf8');
+    for (const m of src.matchAll(/^\s*(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]/gm)) {
+      const target = path.basename(m[1] || m[2]);
+      edges.push([name, target]);
+      if ((m[1] || m[2]).startsWith('.')) walk(target);
+    }
+  };
+  walk(entry);
+  return { modules: [...seen].sort(), edges };
+}
+
+test('board B-47 no classic file is reachable from board.js by a static import', () => {
+  const { modules, edges } = staticGraph('board.js');
+  assert.ok(modules.includes('board.js') && modules.includes('drawer.js'), `the walk found the drawer: ${modules}`);
+  for (const [from, to] of edges) assert.ok(!CLASSIC_FILES.includes(to), `${from} statically imports ${to}, which central mode answers with 404`);
+  for (const name of CLASSIC_FILES) assert.ok(!modules.includes(name), name);
+  // drawer.js asks for markdown.js only with import().
+  assert.match(fs.readFileSync(path.join(DASH, 'drawer.js'), 'utf8'), /import\(\s*['"]\.\/markdown\.js['"]\s*\)/);
+});
+
+test('board B-28 the markdown renderer is loaded on demand, and a failed load gives escaped plain text', async () => {
+  const text = `# Title\n${BAD}\n[no](http://a.b/c)`;
+  const files = ['arch/ARCHITECTURE.md'];
+  const d = detail({ artifacts: files });
+  const ui = (markdown) => ({ ...newUi({ files, texts: { [files[0]]: { text } } }), tab: 'documents', markdown });
+
+  // Loaded: the text goes through the renderer, whatever it is.
+  const fancy = renderDrawer(d, ui((t) => `<p class="rendered">${t.length}</p>`));
+  assert.ok(fancy.includes('<p class="rendered">'), 'rendered by the loaded renderer');
+  assert.ok(!fancy.includes('class="plain"'));
+  // Failed (null): escaped, preformatted, nothing raw.
+  const plain = renderDrawer(d, ui(null));
+  assert.match(plain, /<pre class="plain"># Title\n&lt;img src=x onerror=alert\(1\)&gt;&quot;&gt;&lt;script&gt;&#39;&amp;\n\[no\]\(http:\/\/a\.b\/c\)<\/pre>/);
+  assert.ok(!/<img/i.test(plain) && !/<script/i.test(plain));
+  wellFormed(plain);
+  // Not tried yet: no guess, a loading note.
+  assert.ok(renderDrawer(d, ui(undefined)).includes('Loading'));
+
+  // The controller asks for the renderer once and repaints when it arrives; a loader that fails leaves plain text.
+  for (const [loader, want] of [[async () => (t) => `<div class="md-ok">${t.length}</div>`, 'md-ok'], [async () => { throw new Error('404'); }, 'class="plain"'], [() => { throw new Error('sync'); }, 'class="plain"']]) {
+    const el = fakeEl();
+    let asked = 0;
+    const dr = createDrawer({ apiBase: CENTRAL, api: async () => text, el, drafts: {}, loadMarkdown: () => { asked++; return loader(); } });
+    dr.open('r1');
+    dr.show(d);
+    dr.click({ tab: 'documents' });
+    await flush();
+    assert.ok(el.innerHTML.includes(want), want);
+    assert.ok(!/<img/i.test(el.innerHTML) && !/<script/i.test(el.innerHTML));
+    dr.show(d);
+    dr.click({ files: JSON.stringify(files) });
+    await flush();
+    assert.equal(asked, 1, 'attempted once');
+  }
 });

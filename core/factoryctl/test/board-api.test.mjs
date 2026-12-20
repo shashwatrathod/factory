@@ -471,3 +471,26 @@ test('board B-29 root serves the board, classic unchanged', async (t) => {
   assert.equal(none.status, 404);
   assert.deepEqual(await none.json(), { error: 'not found' });
 });
+
+test('board B-47 central mode serves every module board.js needs, and markdown.js is still 404', async (t) => {
+  const seen = new Set();
+  const walk = (name) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    for (const m of fs.readFileSync(path.join(DASH, name), 'utf8').matchAll(/^\s*(?:import|export)\s[^'"`;]*?from\s*['"](\.[^'"]+)['"]|^\s*import\s*['"](\.[^'"]+)['"]/gm)) walk(path.basename(m[1] || m[2]));
+  };
+  walk('board.js');
+  const needed = ['board.html', 'board.css', ...seen];
+  assert.ok(needed.includes('drawer.js') && needed.includes('board.js'));
+
+  const home = tmp(t, 'home-');
+  const saved = process.env.FACTORY_HOME;
+  process.env.FACTORY_HOME = home;
+  t.after(() => { if (saved === undefined) delete process.env.FACTORY_HOME; else process.env.FACTORY_HOME = saved; });
+  const central = await boot(t, null, 'tok', { central: true });
+  for (const name of needed) {
+    const res = await fetch(`${central}/${name}`);
+    assert.equal(res.status, 200, `${name} must be served in central mode (it is statically imported by the board)`);
+  }
+  for (const name of CLASSIC) assert.equal((await fetch(`${central}/${name}`)).status, 404, name);
+});
