@@ -10,6 +10,9 @@ import { ledgerPath } from '../lib/ledger.mjs';
 import { setup, tmp, addRun, runPath } from './cost-fixtures.mjs';
 import { costPath, patchRun } from './cost-fixtures.mjs';
 import { cacheKeys } from '../lib/board.mjs';
+import { mock } from 'node:test';
+import { appendEvents } from './cost-fixtures.mjs';
+import { EventEmitter } from 'node:events';
 
 const TOKEN = 'test-token';
 
@@ -257,11 +260,14 @@ test('board B-41 project routes under /api/p and single-project aliases', async 
   assert.equal((await firstChunk(onA, `/api/p/${b.id}/events`)).status, 404);
 
   // Unprefixed project routes do not exist on the central server; the project list is not under the prefix.
-  for (const p of ['/api/runs', '/api/runs/run-a', '/api/sandbox', '/api/events', '/api/board', '/api/economics', `/api/p/${a.id}/projects`]) {
-    const r = p === '/api/events' ? await firstChunk(central, p) : await raw(central, 'GET', p);
+  // `/api/events` is the one exception (slice 3, spec "Changes to the approved design" row 3): the All-projects stream.
+  for (const p of ['/api/runs', '/api/runs/run-a', '/api/sandbox', '/api/board', '/api/economics', `/api/p/${a.id}/projects`]) {
+    const r = await raw(central, 'GET', p);
     assert.equal(r.status, 404, p);
     if (r.body) assert.deepEqual(r.body, { error: 'not found' }, p);
   }
+  assert.deepEqual(await firstChunk(central, '/api/events'), { status: 200, text: 'retry: 2000\n\n' });
+  assert.equal((await raw(central, 'POST', '/api/events')).status, 404);
   assert.equal((await raw(central, 'POST', '/api/gates/shared/spec', { body: '{"decision":"approve"}' })).status, 404);
   assert.equal(readGate(a.root, 'shared', 'spec').status, 'pending');
   assert.equal((await raw(central, 'GET', '/api/projects')).status, 200);
@@ -542,4 +548,125 @@ test('board B-43 project A never reads project B', async (t) => {
 
   const keys = cacheKeys().filter((k) => k.endsWith('\0shared'));
   assert.deepEqual(keys.map((k) => k.split('\0')[0]).sort(), [a.root, b.root].sort(), 'one entry per project, each keyed on its root');
+});
+
+/** An open event stream; `text` grows as chunks arrive. */
+function stream(t, port, p) {
+  const s = { text: '' };
+  s.ready = new Promise((resolve) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: p, headers: { 'x-factory-token': TOKEN } }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (d) => { s.text += d; resolve(); });
+    });
+    req.on('error', () => {});
+    req.end();
+    t.after(() => req.destroy());
+  });
+  return s;
+}
+const times = (s, needle) => s.text.split(needle).length - 1;
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+/** A stand-in cost child that exits at once, so the poller has nothing to wait for. */
+const quietChild = () => {
+  const e = new EventEmitter();
+  e.kill = () => {};
+  setImmediate(() => e.emit('close', 0));
+  return e;
+};
+
+test('board B-45 central SSE changed:project for running, gate and PR projects, cost event', async (t) => {
+  useHome(t);
+  const a = proj(t);
+  const b = proj(t);
+  const c = proj(t);
+  const d = proj(t);
+  const e = proj(t);
+  const f = proj(t);
+  addRun(a.root, { id: 'a1', status: 'running' });
+  writeSummary(a.root, 'a1');
+  addRun(b.root, { id: 'b1', status: 'done' });
+  addRun(c.root, { id: 'c1', status: 'running' });
+  addRun(d.root, { id: 'd1', status: 'awaiting_human' });
+  withGates(d.root, 'd1');
+  requestGate(d.root, { id: 'd1' }, 'spec');
+  addRun(e.root, { id: 'e1', status: 'pr_open' });
+  for (const [id, status] of [['f-done', 'done'], ['f-blocked', 'blocked'], ['f-failed', 'failed']]) addRun(f.root, { id, status });
+
+  const opts = { stampMs: 50, tickMs: 50, pingMs: 300, refresh: quietChild };
+  const port = await boot(t, null, { central: true, ...opts });
+  const single = await boot(t, a.root, opts);
+  const stats = [];
+  const real = fs.statSync;
+  const spy = mock.method(fs, 'statSync', (...args) => { stats.push(String(args[0])); return real.apply(fs, args); });
+  t.after(() => spy.mock.restore());
+
+  const c1 = stream(t, port, '/api/events');
+  const c2 = stream(t, port, `/api/p/${b.id}/events`);
+  const s = stream(t, single, '/api/events');
+  await Promise.all([c1.ready, c2.ready, s.ready]);
+  const changed = (id) => `data: changed:${id}\n\n`;
+  const got = (client, id, n = 1) => times(client, changed(id)) >= n;
+  const then = async (client, id, act) => {
+    const before = times(client, changed(id));
+    await act();
+    await eventually(() => times(client, changed(id)) > before, 5000);
+  };
+
+  await eventually(() => [a, d, e].every((p) => got(c1, p.id)) && got(c2, b.id));
+  assert.equal(times(c1, 'event: cost'), 0, 'nothing for cost on connect');
+  await nap(200);
+  for (const p of [b, f]) assert.equal(times(c1, changed(p.id)), 0, 'done, blocked and failed only: not tracked on the All stream');
+  for (const p of [a, d, e, f]) assert.equal(times(c2, changed(p.id)), 0, "a project stream carries only its own project");
+  assert.equal(times(c1, 'changed:'), times(c1, 'data: changed:'), 'no bare changed on the central stream');
+  assert.equal(times(c1, changed(a.id)), 1, 'one push when a project becomes tracked');
+
+  await then(c1, a.id, () => appendEvents(a.root, 'a1', [{ ts: '2026-12-01T10:05:00.000Z', type: 'note', data: {} }]));
+  await then(c2, b.id, () => patchRun(b.root, 'b1', { task: 'changed' }));
+  patchRun(f.root, 'f-done', { task: 'changed' });
+  const posted = await raw(port, 'POST', `/api/p/${d.id}/gates/d1/spec`, { body: JSON.stringify({ decision: 'approve' }) });
+  assert.equal(posted.status, 200);
+  await eventually(() => times(c1, changed(d.id)) >= 2);
+  await then(c1, e.id, () => appendEvents(e.root, 'e1', [{ ts: '2026-12-01T10:05:00.000Z', type: 'note', data: {} }]));
+  await nap(250);
+  assert.equal(times(c1, changed(b.id)) + times(c1, changed(f.id)), 0);
+  assert.equal(times(c2, changed(a.id)) + times(c2, changed(d.id)) + times(c2, changed(e.id)), 0);
+  assert.deepEqual(stats.filter((p) => p.startsWith(f.root + path.sep)), [], 'nothing under an untracked project is stat-ed');
+  spy.mock.restore();
+
+  // Cost: once per change, tagged with the project, sorted; nothing for state.json alone.
+  const cost = (id, runs) => `event: cost\ndata: ${JSON.stringify({ project: id, runs })}\n\n`;
+  writeSummary(a.root, 'a1', { usd: 0.9 });
+  const later = new Date(Date.now() + 20000);
+  fs.utimesSync(costPath(a.root, 'a1', 'summary.json'), later, later);
+  await eventually(() => times(c1, cost(a.id, ['a1'])) >= 1 && s.text.includes('event: cost\ndata: {"runs":["a1"]}\n\n'));
+  await nap(250);
+  assert.equal(times(c1, cost(a.id, ['a1'])), 1);
+  assert.equal(times(c1, 'event: cost'), 1);
+  assert.equal(times(c2, 'event: cost'), 0);
+  assert.equal(times(s, 'event: cost'), 1);
+  assert.ok(!s.text.includes('changed:') && s.text.includes('data: changed\n\n'), 'single-project mode keeps the bare message');
+  fs.writeFileSync(costPath(a.root, 'a1', 'state.json'), '{"version":1}');
+  await nap(250);
+  assert.equal(times(c1, 'event: cost'), 1, 'state.json alone sends nothing');
+
+  // A folder that vanishes is dropped without an error; the stream keeps going.
+  fs.rmSync(c.root, { recursive: true });
+  await nap(200);
+  await then(c1, a.id, () => appendEvents(a.root, 'a1', [{ ts: '2026-12-01T10:06:00.000Z', type: 'note', data: {} }]));
+  assert.equal((await raw(port, 'GET', '/api/projects')).status, 200);
+
+  // A project that gains a live run, or is added, is stamped within a tick.
+  await then(c1, f.id, () => patchRun(f.root, 'f-blocked', { status: 'running' }));
+  const g = proj(t);
+  await then(c1, g.id, () => addRun(g.root, { id: 'g1', status: 'running' }));
+
+  // A project whose last live run has ended, with no open view, stops being stamped.
+  patchRun(a.root, 'a1', { status: 'done' });
+  await nap(300);
+  const settled = times(c1, changed(a.id));
+  appendEvents(a.root, 'a1', [{ ts: '2026-12-01T10:07:00.000Z', type: 'note', data: {} }]);
+  await nap(300);
+  assert.equal(times(c1, changed(a.id)), settled);
+
+  for (const client of [c1, c2, s]) assert.ok(times(client, ': ping\n\n') >= 1, 'ping reaches every client');
 });

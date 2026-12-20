@@ -9277,7 +9277,7 @@ import fs14 from "node:fs";
 import path14 from "node:path";
 import http from "node:http";
 import crypto5 from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 
 // core/factoryctl/lib/projects.mjs
 import fs11 from "node:fs";
@@ -9928,9 +9928,136 @@ function buildEconomics(root) {
   return { label: labelOf(d.as_of), as_of: d.as_of, runs: d.runs, totals: d.totals, cache_hit_rate: cacheHitRate(d.totals.tokens), median: medianOf(d.runs) };
 }
 
+// core/factoryctl/lib/cost-poller.mjs
+import { spawn } from "node:child_process";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+var RUN_ID = /^[A-Za-z0-9][\w.-]*$/;
+var BUSY = /cost refresh for run \S+ is busy/;
+var BIN = fileURLToPath2(new URL("../bin/factoryctl.mjs", import.meta.url));
+var defaultRefresh = (runId, root) => spawn(process.execPath, [BIN, "cost", "--run", runId, "--json"], { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+function createPoller({ pending, refresh = defaultRefresh, tickMs = 5e3, killMs = 3e4, skipMs = 3e5, now: now2 = () => /* @__PURE__ */ new Date() }) {
+  const runs = /* @__PURE__ */ new Map();
+  const states = /* @__PURE__ */ new Map();
+  let live = null;
+  let lastKey = null;
+  let lastTick = null;
+  const keyOf = (c) => `${c.project}\0${c.run}`;
+  function record(c, state, error, skip = false) {
+    runs.set(keyOf(c), { cost_refresh: { state, at: now2().toISOString(), error }, skipUntil: skip ? Date.now() + skipMs : 0 });
+    states.set(c.project, state === "ok" ? "ok" : "error");
+  }
+  function start(c) {
+    let proc;
+    try {
+      proc = refresh(c.run, c.root);
+    } catch (e) {
+      return record(c, "failed", String(e.message).slice(0, 200));
+    }
+    let stderr = "";
+    let killed = false;
+    proc.stdout?.resume();
+    proc.stderr?.on("data", (d) => {
+      if (stderr.length < 4096) stderr += d;
+    });
+    const timer2 = setTimeout(() => {
+      killed = true;
+      record(c, "timeout", `killed after ${killMs} ms`, true);
+      proc.kill("SIGKILL");
+    }, killMs);
+    const finish = (code, error) => {
+      if (live?.proc !== proc) return;
+      clearTimeout(timer2);
+      live = null;
+      if (killed) return;
+      const first = (error ? error.message : stderr.split("\n").find((l) => l.trim()) || `exited with code ${code}`).slice(0, 200);
+      if (code === 0 && !error) record(c, "ok", null);
+      else record(c, BUSY.test(first) ? "busy" : "failed", first);
+    };
+    proc.once("error", (e) => finish(null, e));
+    proc.once("close", (code) => finish(code));
+    live = { proc, timer: timer2, project: c.project, run: c.run };
+  }
+  function tick() {
+    if (live) return;
+    let all = [];
+    try {
+      all = pending().filter((c) => RUN_ID.test(c.run));
+    } catch {
+    }
+    if (!all.length) return;
+    lastTick = now2().toISOString();
+    const from = all.findIndex((c) => keyOf(c) === lastKey) + 1;
+    for (let i = 0; i < all.length; i++) {
+      const c = all[(from + i) % all.length];
+      if ((runs.get(keyOf(c))?.skipUntil ?? 0) > Date.now()) continue;
+      lastKey = keyOf(c);
+      return start(c);
+    }
+  }
+  const timer = setInterval(tick, tickMs);
+  timer.unref();
+  return {
+    tick,
+    refreshOf: (project, run) => runs.get(`${project}\0${run}`)?.cost_refresh ?? null,
+    view: (project) => ({ state: states.get(project) ?? "idle", last_tick: lastTick, current: live?.project === project ? live.run : null }),
+    /** Kills a live child and clears the timers. */
+    stop() {
+      clearInterval(timer);
+      if (!live) return;
+      clearTimeout(live.timer);
+      live.proc.kill("SIGKILL");
+      live = null;
+    }
+  };
+}
+
 // core/factoryctl/lib/dashboard.mjs
 var TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 var TEXT = /\.(md|json|jsonl|log|txt)$/;
+var LIVE = ["running", "awaiting_human", "pr_open"];
+function idsWhere(root, want) {
+  let names = [];
+  try {
+    names = fs14.readdirSync(runsDir(root)).sort();
+  } catch {
+    return [];
+  }
+  return names.filter((id) => {
+    try {
+      return want.includes(readJson(path14.join(runDir(root, id), "run.json"))?.status);
+    } catch {
+      return false;
+    }
+  });
+}
+function sweep(root, st) {
+  let names;
+  try {
+    names = fs14.readdirSync(runsDir(root));
+  } catch {
+    return null;
+  }
+  const costs = /* @__PURE__ */ new Map();
+  const stat = (id, ...f) => {
+    try {
+      return fs14.statSync(path14.join(runDir(root, id), ...f));
+    } catch {
+      return null;
+    }
+  };
+  const stamp2 = names.flatMap((id) => ["run.json", "events.jsonl"].map((f) => {
+    const s = stat(id, f);
+    return s ? `${id}/${f}:${s.mtimeMs}:${s.size}` : "";
+  })).join("|");
+  for (const id of names) {
+    const s = stat(id, "cost", "summary.json");
+    if (s) costs.set(id, s.mtimeMs);
+  }
+  const runs = st.costs ? [...costs].filter(([id, m]) => st.costs.get(id) !== m).map(([id]) => id).sort() : [];
+  const changed = stamp2 !== st.stamp;
+  Object.assign(st, { stamp: stamp2, costs });
+  return { changed, runs };
+}
 function artifacts(dir, base = dir) {
   if (!fs14.existsSync(dir)) return [];
   return fs14.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -10029,20 +10156,20 @@ function resume(root, run, central) {
   if (!(typeof allow === "boolean" ? allow : !central) || !run.unattended || !template2?.length) return false;
   const [cmd, ...args] = template2.map((a) => a.replaceAll("{id}", run.id));
   const out = fs14.openSync(path14.join(runDir(root, run.id), "logs", "resume.log"), "a");
-  const child = spawn(cmd, args, { cwd: root, detached: true, stdio: ["ignore", out, out] });
+  const child = spawn2(cmd, args, { cwd: root, detached: true, stdio: ["ignore", out, out] });
   child.on("error", (e) => addEvent(root, run.id, "resume.failed", { error: e.message }));
   child.unref();
   addEvent(root, run.id, "resume.spawned", { command: cmd });
   return true;
 }
 function createServer(root, token = crypto5.randomBytes(18).toString("base64url"), opts = {}) {
-  const { central = false, stampMs = 700, now: now2 = () => /* @__PURE__ */ new Date() } = opts;
+  const { central = false, stampMs = 700, pingMs = 25e3, tickMs = 5e3, now: now2 = () => /* @__PURE__ */ new Date() } = opts;
   const only = central ? null : projectId(root);
   const registry = central ? registryResolver() : null;
   const resolve = opts.resolve || (central ? registry.resolve : (id) => id === only ? root : null);
   const list = opts.list || (central ? registry.list : () => [{ id: only, name: path14.basename(root), root }]);
   const assets = assetDir("dashboard");
-  const clients = /* @__PURE__ */ new Set();
+  const clients = /* @__PURE__ */ new Map();
   const classic = ["index.html", "app.js", "markdown.js", "styles.css"];
   const modules = ["summary.js", "board-model.js", "economics-model.js"];
   const files = central ? modules : [...classic, ...modules];
@@ -10062,6 +10189,82 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
     const want = Buffer.from(token);
     return given.length === want.length && crypto5.timingSafeEqual(given, want);
   };
+  const states = /* @__PURE__ */ new Map();
+  const statesOf = (scope) => states.get(scope) ?? states.set(scope, /* @__PURE__ */ new Map()).get(scope);
+  let liveCache = { at: 0, projects: [] };
+  const liveProjects = () => {
+    if (Date.now() - liveCache.at >= tickMs) liveCache = { at: Date.now(), projects: list().filter((p) => folderExists(p.root) && idsWhere(p.root, LIVE).length) };
+    return liveCache.projects;
+  };
+  const trackedOf = (scope) => {
+    if (scope === "single") return [{ id: only, root }];
+    if (scope === "all") return liveProjects();
+    const dir = resolve(scope);
+    return dir && folderExists(dir) ? [{ id: scope, root: dir }] : [];
+  };
+  const tell = (scope, text2) => {
+    for (const [res, s] of clients) if (s === scope) res.write(text2);
+  };
+  function baseline(scope) {
+    if ([...clients.values()].includes(scope)) return;
+    const mine = statesOf(scope);
+    for (const p of trackedOf(scope)) {
+      const probe = { stamp: "", costs: null };
+      sweep(p.root, probe);
+      mine.set(p.id, Object.assign(mine.get(p.id) ?? { stamp: "", root: p.root }, { costs: probe.costs }));
+    }
+  }
+  function look(scope, id, st) {
+    const out = sweep(st.root, st);
+    if (!out) return false;
+    if (out.changed) tell(scope, `data: changed${central ? `:${id}` : ""}
+
+`);
+    if (out.runs.length) tell(scope, `event: cost
+data: ${JSON.stringify(central ? { project: id, runs: out.runs } : { runs: out.runs })}
+
+`);
+    return true;
+  }
+  const open = (req, res, scope) => {
+    baseline(scope);
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    res.write("retry: 2000\n\n");
+    clients.set(res, scope);
+    return req.on("close", () => clients.delete(res));
+  };
+  const stamps = setInterval(() => {
+    try {
+      const active = new Set(clients.values());
+      if (central) {
+        for (const scope of [...states.keys()]) if (!active.has(scope)) states.delete(scope);
+      }
+      for (const scope of active) {
+        const mine = statesOf(scope);
+        const tracked = trackedOf(scope);
+        for (const [id, st] of mine) {
+          if (tracked.some((p) => p.id === id)) continue;
+          look(scope, id, st);
+          mine.delete(id);
+        }
+        for (const p of tracked) {
+          const st = mine.get(p.id) ?? mine.set(p.id, { stamp: "", costs: null, root: p.root }).get(p.id);
+          if (!look(scope, p.id, st) && central) mine.delete(p.id);
+        }
+      }
+    } catch {
+    }
+  }, stampMs);
+  const pings = setInterval(() => {
+    for (const res of clients.keys()) res.write(": ping\n\n");
+  }, pingMs);
+  const pending = () => {
+    if (!clients.size) return [];
+    const scopes = new Set(clients.values());
+    const projects = !central ? [{ id: only, root }] : scopes.has("all") ? list() : [...scopes].map((id) => ({ id, root: resolve(id) }));
+    return projects.filter((p) => p.root && folderExists(p.root)).flatMap((p) => idsWhere(p.root, ["running"]).map((run) => ({ project: p.id, root: p.root, run })));
+  };
+  const poller = createPoller({ pending, refresh: opts.refresh, tickMs, killMs: opts.killMs, skipMs: opts.skipMs, now: now2 });
   const server = http.createServer((req, res) => {
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return send(res, 403, { error: "bad host" });
     try {
@@ -10074,6 +10277,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
       }
       if ((raw[0] === "api" || parts?.[0] === "api") && !authorized(req, url)) return send(res, 401, { error: "missing or wrong token" });
       if (!parts) return send(res, 404, missing);
+      if (central && parts[1] === "events" && parts[0] === "api" && parts.length === 2 && req.method === "GET") return open(req, res, "all");
       if (parts[0] !== "api") {
         const name = parts[0] || "index.html";
         if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
@@ -10114,15 +10318,10 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
         });
         return;
       }
-      if (rest[0] === "events") {
-        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-        res.write("retry: 2000\n\n");
-        clients.add(res);
-        return req.on("close", () => clients.delete(res));
-      }
+      if (rest[0] === "events") return open(req, res, central ? id : "single");
       if (rest[0] === "sandbox") return send(res, 200, containers(dir));
       if (rest[0] === "runs" && rest.length === 1) return send(res, 200, overview(dir));
-      if (rest[0] === "board" && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now2() }));
+      if (rest[0] === "board" && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now2(), poller: poller.view(id), refreshOf: (run) => poller.refreshOf(id, run) }));
       if (rest[0] === "economics" && rest.length === 1) return send(res, 200, buildEconomics(dir));
       if (rest[0] === "runs" && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now2()) });
       if (rest[0] === "runs" && rest[2] === "artifact") {
@@ -10136,23 +10335,17 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
       return send(res, 500, { error: e.message });
     }
   });
-  let last = "";
-  const timer = setInterval(() => {
-    if (central || !clients.size || !fs14.existsSync(runsDir(root))) return;
-    const stamp2 = fs14.readdirSync(runsDir(root)).flatMap((id) => ["run.json", "events.jsonl"].map((f) => {
-      try {
-        const s = fs14.statSync(path14.join(runDir(root, id), f));
-        return `${id}/${f}:${s.mtimeMs}:${s.size}`;
-      } catch {
-        return "";
-      }
-    })).join("|");
-    if (stamp2 !== last) {
-      last = stamp2;
-      for (const c of clients) c.write("data: changed\n\n");
-    }
-  }, stampMs);
-  server.on("close", () => clearInterval(timer));
+  const stop = () => {
+    clearInterval(stamps);
+    clearInterval(pings);
+    poller.stop();
+  };
+  const close = server.close.bind(server);
+  server.close = (cb) => {
+    stop();
+    return close(cb);
+  };
+  server.on("close", stop);
   return { server, token };
 }
 function listen(server, port, token, onListening) {
