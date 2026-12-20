@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { assetDir, readJson, writeJson } from './util.mjs';
 import { loadConfig } from './config.mjs';
-import { addEvent, decideGate, listRuns, loadRun, readGate, runDir, runsDir } from './run.mjs';import { containers } from './sandbox.mjs';
+import { addEvent, decideGate, listRuns, loadRun, readGate, runDir, runsDir } from './run.mjs';
+import { containers } from './sandbox.mjs';
 import { readSummary } from './cost.mjs';
 import { folderExists, isProjectId, projectId, readRegistry, registryResolver } from './projects.mjs';
 import { allEconomics, projectSummary } from './central.mjs';
@@ -344,7 +345,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       if (rest[0] === 'runs' && rest.length === 1) return send(res, 200, overview(dir));
       if (rest[0] === 'board' && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now(), poller: poller.view(id), refreshOf: (run) => poller.refreshOf(id, run) }));
       if (rest[0] === 'economics' && rest.length === 1) return send(res, 200, buildEconomics(dir));
-      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now()) });
+      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now(), (run) => poller.refreshOf(id, run)) });
       if (rest[0] === 'runs' && rest[2] === 'artifact') {
         const run = loadRun(dir, rest[1]);
         const file = confined(runDir(dir, run.id), url.searchParams.get('path'));

@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { createServer } from '../lib/dashboard.mjs';
 import { addProject } from '../lib/projects.mjs';
-import { setup, tmp, addRun, appendEvents, costPath, fxBasic } from './cost-fixtures.mjs';
+import { setup, tmp, addRun, appendEvents, costPath, runPath, fxBasic } from './cost-fixtures.mjs';
 
 const TOKEN = 'test-token';
 
@@ -241,6 +242,10 @@ test('board B-20 hung child killed, skipped, requests answer', async (t) => {
   assert.ok((await get(made.port, '/api/board')).ms < 250, 'answers while a busy-looping child is alive');
   made.server.close();
   await eventually(() => gone(spinner.pid), 1000, 'close to kill the live child');
+  // The client is still connected, so only cleared timers keep the poller from starting r2 again.
+  const started = calls.length;
+  await sleep(300);
+  assert.equal(calls.length, started, 'closing clears the poller timer');
 });
 
 test('board B-21 busy and failed exits recorded and retried', async (t) => {
@@ -314,9 +319,13 @@ test('board B-46 poller per project, one child overall', async (t) => {
   const all = sse(t, port, '/api/events');
   await all.ready;
   const from = calls.length;
-  await eventually(() => calls.slice(from).filter(([p]) => p === 'B').length >= 2, 8000, "B's children");
+  await eventually(() => calls.length - from >= 5, 8000, 'five children with both streams open');
   const bCalls = calls.slice(from).filter(([p]) => p === 'B').map(([, id]) => id);
   assert.deepEqual(bCalls.slice(0, 2), ['b1', 'shared']);
+  // Registry then run order, round-robin: A's skipped run is passed over and the cycle repeats across projects.
+  const cycle = ['A a2', 'B b1', 'B shared'];
+  const names = [calls[from - 1], ...calls.slice(from)].map(([p, id]) => `${p} ${id}`);
+  names.slice(1, 5).forEach((n, i) => assert.equal(n, cycle[(cycle.indexOf(names[i]) + 1) % 3], `step ${i}: ${names.join(', ')}`));
   assert.equal(overlap, 1, 'two children never alive at once across projects');
   assert.ok(calls.every(([p, id]) => !(p === 'C' || id === 'a-done' || id === 'b-wait' || id === 'c1')), 'only running runs');
 
@@ -334,4 +343,33 @@ test('board B-46 poller per project, one child overall', async (t) => {
   const after = calls.length;
   await sleep(350);
   assert.equal(calls.length, after, 'no child after both clients left');
+});
+
+test('board B-12 run detail card carries the same cost_refresh as the board card', async (t) => {
+  const home = tmp(t, 'home-');
+  const saved = process.env.FACTORY_HOME;
+  process.env.FACTORY_HOME = home;
+  t.after(() => { if (saved === undefined) delete process.env.FACTORY_HOME; else process.env.FACTORY_HOME = saved; });
+  const { root } = setup(t);
+  addRun(root, { id: 'r1' });
+  fs.mkdirSync(runPath(root, 'r1', 'gates'), { recursive: true });
+  const id = addProject(root).project.id;
+  const busy = 'error: cost refresh for run r1 is busy (another process holds cost/refresh.lock); try again';
+  // Each server's first child fails with busy, later ones succeed.
+  const refreshing = () => { let calls = 0; return () => child(t, calls++ === 0 ? FAILS(`${busy}\n`) : LASTS(10)); };
+  const single = await boot(t, root, { tickMs: 400, stampMs: 40, refresh: refreshing() });
+  const central = await boot(t, null, { central: true, tickMs: 400, stampMs: 40, refresh: refreshing() });
+  sse(t, single.port, '/api/events');
+  sse(t, central.port, `/api/p/${id}/events`);
+
+  // The same card from the board and from the run detail, while the poller records busy and then ok.
+  const same = (port, prefix, want) => eventually(async () => {
+    const [board, detail] = await Promise.all([get(port, `${prefix}/board`), get(port, `${prefix}/runs/r1`)]);
+    const card = board.body.cards.find((c) => c.id === 'r1');
+    // A refresh finishing between the two reads changes `at`; look again in that case.
+    return card.cost_refresh?.state === want && isDeepStrictEqual(detail.body.board.card, card) ? card : null;
+  }, 8000, `${want} on both cards, equal`);
+  assert.match((await same(single.port, '/api', 'busy')).cost_refresh.error, /is busy/);
+  await same(single.port, '/api', 'ok');
+  await same(central.port, `/api/p/${id}`, 'ok');
 });

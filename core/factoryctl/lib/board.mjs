@@ -135,7 +135,7 @@ export function buildBoard(root, { now = new Date(), poller = IDLE, refreshOf = 
 }
 
 /** The `board` key of `GET /api/runs/:id`: the card, its rounds, per-agent rows and the stored cost split. */
-export function boardOf(root, id, now = new Date()) {
+export function boardOf(root, id, now = new Date(), refreshOf = () => null) {
   const { cfg } = loadCfg(root);
   const f = readFacts(root, id);
   if (!f) throw new Error(`run not found: ${id}`);
@@ -166,7 +166,7 @@ export function boardOf(root, id, now = new Date()) {
     working_ms: unionMs(rows, windows, now), waiting_ms: waitingMs(f.approvals, now), waits: waitsOf(f.approvals, now),
     cache_hit_rate: cacheHitRate(summary?.tokens), coverage: summary?.coverage ?? null, as_of: summary?.as_of ?? null, label: summary ? labelOf(summary.as_of) : null,
   };
-  return { card, rounds, agents: rows, economics };
+  return { card: { ...card, cost_refresh: refreshOf(id) }, rounds, agents: rows, economics };
 }
 
 /** `GET /api/economics`: the ledger report labelled as an estimate. Reads stored files only; throws on a corrupt run.json. */

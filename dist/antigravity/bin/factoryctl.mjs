@@ -9879,7 +9879,7 @@ function buildBoard(root, { now: now2 = /* @__PURE__ */ new Date(), poller = IDL
     poller
   };
 }
-function boardOf(root, id, now2 = /* @__PURE__ */ new Date()) {
+function boardOf(root, id, now2 = /* @__PURE__ */ new Date(), refreshOf = () => null) {
   const { cfg } = loadCfg(root);
   const f = readFacts(root, id);
   if (!f) throw new Error(`run not found: ${id}`);
@@ -9921,7 +9921,7 @@ function boardOf(root, id, now2 = /* @__PURE__ */ new Date()) {
     as_of: summary?.as_of ?? null,
     label: summary ? labelOf(summary.as_of) : null
   };
-  return { card, rounds, agents: rows, economics };
+  return { card: { ...card, cost_refresh: refreshOf(id) }, rounds, agents: rows, economics };
 }
 function buildEconomics(root) {
   const d = reportData(root);
@@ -10323,7 +10323,7 @@ data: ${JSON.stringify(central ? { project: id, runs: out.runs } : { runs: out.r
       if (rest[0] === "runs" && rest.length === 1) return send(res, 200, overview(dir));
       if (rest[0] === "board" && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now2(), poller: poller.view(id), refreshOf: (run) => poller.refreshOf(id, run) }));
       if (rest[0] === "economics" && rest.length === 1) return send(res, 200, buildEconomics(dir));
-      if (rest[0] === "runs" && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now2()) });
+      if (rest[0] === "runs" && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now2(), (run) => poller.refreshOf(id, run)) });
       if (rest[0] === "runs" && rest[2] === "artifact") {
         const run = loadRun(dir, rest[1]);
         const file = confined(runDir(dir, run.id), url.searchParams.get("path"));
