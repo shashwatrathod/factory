@@ -114,17 +114,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path14) {
-      const ctrl = callVisitor(key, node, visitor, path14);
+    function visit_(key, node, visitor, path15) {
+      const ctrl = callVisitor(key, node, visitor, path15);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path14, ctrl);
-        return visit_(key, ctrl, visitor, path14);
+        replaceNode(key, path15, ctrl);
+        return visit_(key, ctrl, visitor, path15);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path14 = Object.freeze(path14.concat(node));
+          path15 = Object.freeze(path15.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path14);
+            const ci = visit_(i, node.items[i], visitor, path15);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -135,13 +135,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path14 = Object.freeze(path14.concat(node));
-          const ck = visit_("key", node.key, visitor, path14);
+          path15 = Object.freeze(path15.concat(node));
+          const ck = visit_("key", node.key, visitor, path15);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path14);
+          const cv = visit_("value", node.value, visitor, path15);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -162,17 +162,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path14) {
-      const ctrl = await callVisitor(key, node, visitor, path14);
+    async function visitAsync_(key, node, visitor, path15) {
+      const ctrl = await callVisitor(key, node, visitor, path15);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path14, ctrl);
-        return visitAsync_(key, ctrl, visitor, path14);
+        replaceNode(key, path15, ctrl);
+        return visitAsync_(key, ctrl, visitor, path15);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path14 = Object.freeze(path14.concat(node));
+          path15 = Object.freeze(path15.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path14);
+            const ci = await visitAsync_(i, node.items[i], visitor, path15);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -183,13 +183,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path14 = Object.freeze(path14.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path14);
+          path15 = Object.freeze(path15.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path15);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path14);
+          const cv = await visitAsync_("value", node.value, visitor, path15);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -216,23 +216,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path14) {
+    function callVisitor(key, node, visitor, path15) {
       if (typeof visitor === "function")
-        return visitor(key, node, path14);
+        return visitor(key, node, path15);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path14);
+        return visitor.Map?.(key, node, path15);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path14);
+        return visitor.Seq?.(key, node, path15);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path14);
+        return visitor.Pair?.(key, node, path15);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path14);
+        return visitor.Scalar?.(key, node, path15);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path14);
+        return visitor.Alias?.(key, node, path15);
       return void 0;
     }
-    function replaceNode(key, path14, node) {
-      const parent = path14[path14.length - 1];
+    function replaceNode(key, path15, node) {
+      const parent = path15[path15.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -396,7 +396,7 @@ var require_directives = __commonJS({
         return tag[0] === "!" ? tag : `!<${tag}>`;
       }
       toString(doc) {
-        const lines = this.yaml.explicit ? [`%YAML ${this.yaml.version || "1.2"}`] : [];
+        const lines2 = this.yaml.explicit ? [`%YAML ${this.yaml.version || "1.2"}`] : [];
         const tagEntries = Object.entries(this.tags);
         let tagNames;
         if (doc && tagEntries.length > 0 && identity.isNode(doc.contents)) {
@@ -412,9 +412,9 @@ var require_directives = __commonJS({
           if (handle === "!!" && prefix === "tag:yaml.org,2002:")
             continue;
           if (!doc || tagNames.some((tn) => tn.startsWith(prefix)))
-            lines.push(`%TAG ${handle} ${prefix}`);
+            lines2.push(`%TAG ${handle} ${prefix}`);
         }
-        return lines.join("\n");
+        return lines2.join("\n");
       }
     };
     Directives.defaultYaml = { explicit: false, version: "1.2" };
@@ -844,10 +844,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path14, value) {
+    function collectionFromPath(schema, path15, value) {
       let v = value;
-      for (let i = path14.length - 1; i >= 0; --i) {
-        const k = path14[i];
+      for (let i = path15.length - 1; i >= 0; --i) {
+        const k = path15[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -866,7 +866,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path14) => path14 == null || typeof path14 === "object" && !!path14[Symbol.iterator]().next().done;
+    var isEmptyPath = (path15) => path15 == null || typeof path15 === "object" && !!path15[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -896,11 +896,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path14, value) {
-        if (isEmptyPath(path14))
+      addIn(path15, value) {
+        if (isEmptyPath(path15))
           this.add(value);
         else {
-          const [key, ...rest] = path14;
+          const [key, ...rest] = path15;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -914,8 +914,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path14) {
-        const [key, ...rest] = path14;
+      deleteIn(path15) {
+        const [key, ...rest] = path15;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -929,8 +929,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path14, keepScalar) {
-        const [key, ...rest] = path14;
+      getIn(path15, keepScalar) {
+        const [key, ...rest] = path15;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -948,8 +948,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path14) {
-        const [key, ...rest] = path14;
+      hasIn(path15) {
+        const [key, ...rest] = path15;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -959,8 +959,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path14, value) {
-        const [key, ...rest] = path14;
+      setIn(path15, value) {
+        const [key, ...rest] = path15;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -1875,22 +1875,22 @@ var require_stringifyCollection = __commonJS({
       const { indent, options: { commentString } } = ctx;
       const itemCtx = Object.assign({}, ctx, { indent: itemIndent, type: null });
       let chompKeep = false;
-      const lines = [];
+      const lines2 = [];
       for (let i = 0; i < items.length; ++i) {
         const item = items[i];
         let comment2 = null;
         if (identity.isNode(item)) {
           if (!chompKeep && item.spaceBefore)
-            lines.push("");
-          addCommentBefore(ctx, lines, item.commentBefore, chompKeep);
+            lines2.push("");
+          addCommentBefore(ctx, lines2, item.commentBefore, chompKeep);
           if (item.comment)
             comment2 = item.comment;
         } else if (identity.isPair(item)) {
           const ik = identity.isNode(item.key) ? item.key : null;
           if (ik) {
             if (!chompKeep && ik.spaceBefore)
-              lines.push("");
-            addCommentBefore(ctx, lines, ik.commentBefore, chompKeep);
+              lines2.push("");
+            addCommentBefore(ctx, lines2, ik.commentBefore, chompKeep);
           }
         }
         chompKeep = false;
@@ -1899,15 +1899,15 @@ var require_stringifyCollection = __commonJS({
           str2 += stringifyComment.lineComment(str2, itemIndent, commentString(comment2));
         if (chompKeep && comment2)
           chompKeep = false;
-        lines.push(blockItemPrefix + str2);
+        lines2.push(blockItemPrefix + str2);
       }
       let str;
-      if (lines.length === 0) {
+      if (lines2.length === 0) {
         str = flowChars.start + flowChars.end;
       } else {
-        str = lines[0];
-        for (let i = 1; i < lines.length; ++i) {
-          const line = lines[i];
+        str = lines2[0];
+        for (let i = 1; i < lines2.length; ++i) {
+          const line = lines2[i];
           str += line ? `
 ${indent}${line}` : "\n";
         }
@@ -1930,22 +1930,22 @@ ${indent}${line}` : "\n";
       });
       let reqNewline = false;
       let linesAtValue = 0;
-      const lines = [];
+      const lines2 = [];
       for (let i = 0; i < items.length; ++i) {
         const item = items[i];
         let comment = null;
         if (identity.isNode(item)) {
           if (item.spaceBefore)
-            lines.push("");
-          addCommentBefore(ctx, lines, item.commentBefore, false);
+            lines2.push("");
+          addCommentBefore(ctx, lines2, item.commentBefore, false);
           if (item.comment)
             comment = item.comment;
         } else if (identity.isPair(item)) {
           const ik = identity.isNode(item.key) ? item.key : null;
           if (ik) {
             if (ik.spaceBefore)
-              lines.push("");
-            addCommentBefore(ctx, lines, ik.commentBefore, false);
+              lines2.push("");
+            addCommentBefore(ctx, lines2, ik.commentBefore, false);
             if (ik.comment)
               reqNewline = true;
           }
@@ -1962,12 +1962,12 @@ ${indent}${line}` : "\n";
         if (comment)
           reqNewline = true;
         let str = stringify.stringify(item, itemCtx, () => comment = null);
-        reqNewline || (reqNewline = lines.length > linesAtValue || str.includes("\n"));
+        reqNewline || (reqNewline = lines2.length > linesAtValue || str.includes("\n"));
         if (i < items.length - 1) {
           str += ",";
         } else if (ctx.options.trailingComma) {
           if (ctx.options.lineWidth > 0) {
-            reqNewline || (reqNewline = lines.reduce((sum2, line) => sum2 + line.length + 2, 2) + (str.length + 2) > ctx.options.lineWidth);
+            reqNewline || (reqNewline = lines2.reduce((sum2, line) => sum2 + line.length + 2, 2) + (str.length + 2) > ctx.options.lineWidth);
           }
           if (reqNewline) {
             str += ",";
@@ -1975,35 +1975,35 @@ ${indent}${line}` : "\n";
         }
         if (comment)
           str += stringifyComment.lineComment(str, itemIndent, commentString(comment));
-        lines.push(str);
-        linesAtValue = lines.length;
+        lines2.push(str);
+        linesAtValue = lines2.length;
       }
       const { start, end } = flowChars;
-      if (lines.length === 0) {
+      if (lines2.length === 0) {
         return start + end;
       } else {
         if (!reqNewline) {
-          const len = lines.reduce((sum2, line) => sum2 + line.length + 2, 2);
+          const len = lines2.reduce((sum2, line) => sum2 + line.length + 2, 2);
           reqNewline = ctx.options.lineWidth > 0 && len > ctx.options.lineWidth;
         }
         if (reqNewline) {
           let str = start;
-          for (const line of lines)
+          for (const line of lines2)
             str += line ? `
 ${indentStep}${indent}${line}` : "\n";
           return `${str}
 ${indent}${end}`;
         } else {
-          return `${start}${fcPadding}${lines.join(" ")}${fcPadding}${end}`;
+          return `${start}${fcPadding}${lines2.join(" ")}${fcPadding}${end}`;
         }
       }
     }
-    function addCommentBefore({ indent, options: { commentString } }, lines, comment, chompKeep) {
+    function addCommentBefore({ indent, options: { commentString } }, lines2, comment, chompKeep) {
       if (comment && chompKeep)
         comment = comment.replace(/^\n+/, "");
       if (comment) {
         const ic = stringifyComment.indentComment(commentString(comment), indent);
-        lines.push(ic.trimStart());
+        lines2.push(ic.trimStart());
       }
     }
     exports.stringifyCollection = stringifyCollection;
@@ -2641,11 +2641,11 @@ var require_binary = __commonJS({
         if (type !== Scalar.Scalar.QUOTE_DOUBLE) {
           const lineWidth = Math.max(ctx.options.lineWidth - ctx.indent.length, ctx.options.minContentWidth);
           const n = Math.ceil(str.length / lineWidth);
-          const lines = new Array(n);
+          const lines2 = new Array(n);
           for (let i = 0, o = 0; i < n; ++i, o += lineWidth) {
-            lines[i] = str.substr(o, lineWidth);
+            lines2[i] = str.substr(o, lineWidth);
           }
-          str = lines.join(type === Scalar.Scalar.BLOCK_LITERAL ? "\n" : " ");
+          str = lines2.join(type === Scalar.Scalar.BLOCK_LITERAL ? "\n" : " ");
         }
         return stringifyString.stringifyString({ comment, type, value: str }, ctx, onComment, onChompKeep);
       }
@@ -3325,35 +3325,35 @@ var require_stringifyDocument = __commonJS({
     var stringify = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyDocument(doc, options) {
-      const lines = [];
+      const lines2 = [];
       let hasDirectives = options.directives === true;
       if (options.directives !== false && doc.directives) {
         const dir = doc.directives.toString(doc);
         if (dir) {
-          lines.push(dir);
+          lines2.push(dir);
           hasDirectives = true;
         } else if (doc.directives.docStart)
           hasDirectives = true;
       }
       if (hasDirectives)
-        lines.push("---");
+        lines2.push("---");
       const ctx = stringify.createStringifyContext(doc, options);
       const { commentString } = ctx.options;
       if (doc.commentBefore) {
-        if (lines.length !== 1)
-          lines.unshift("");
+        if (lines2.length !== 1)
+          lines2.unshift("");
         const cs = commentString(doc.commentBefore);
-        lines.unshift(stringifyComment.indentComment(cs, ""));
+        lines2.unshift(stringifyComment.indentComment(cs, ""));
       }
       let chompKeep = false;
       let contentComment = null;
       if (doc.contents) {
         if (identity.isNode(doc.contents)) {
           if (doc.contents.spaceBefore && hasDirectives)
-            lines.push("");
+            lines2.push("");
           if (doc.contents.commentBefore) {
             const cs = commentString(doc.contents.commentBefore);
-            lines.push(stringifyComment.indentComment(cs, ""));
+            lines2.push(stringifyComment.indentComment(cs, ""));
           }
           ctx.forceBlockIndent = !!doc.comment;
           contentComment = doc.contents.comment;
@@ -3362,36 +3362,36 @@ var require_stringifyDocument = __commonJS({
         let body = stringify.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
           body += stringifyComment.lineComment(body, "", commentString(contentComment));
-        if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
-          lines[lines.length - 1] = `--- ${body}`;
+        if ((body[0] === "|" || body[0] === ">") && lines2[lines2.length - 1] === "---") {
+          lines2[lines2.length - 1] = `--- ${body}`;
         } else
-          lines.push(body);
+          lines2.push(body);
       } else {
-        lines.push(stringify.stringify(doc.contents, ctx));
+        lines2.push(stringify.stringify(doc.contents, ctx));
       }
       if (doc.directives?.docEnd) {
         if (doc.comment) {
           const cs = commentString(doc.comment);
           if (cs.includes("\n")) {
-            lines.push("...");
-            lines.push(stringifyComment.indentComment(cs, ""));
+            lines2.push("...");
+            lines2.push(stringifyComment.indentComment(cs, ""));
           } else {
-            lines.push(`... ${cs}`);
+            lines2.push(`... ${cs}`);
           }
         } else {
-          lines.push("...");
+          lines2.push("...");
         }
       } else {
         let dc = doc.comment;
         if (dc && chompKeep)
           dc = dc.replace(/^\n+/, "");
         if (dc) {
-          if ((!chompKeep || contentComment) && lines[lines.length - 1] !== "")
-            lines.push("");
-          lines.push(stringifyComment.indentComment(commentString(dc), ""));
+          if ((!chompKeep || contentComment) && lines2[lines2.length - 1] !== "")
+            lines2.push("");
+          lines2.push(stringifyComment.indentComment(commentString(dc), ""));
         }
       }
-      return lines.join("\n") + "\n";
+      return lines2.join("\n") + "\n";
     }
     exports.stringifyDocument = stringifyDocument;
   }
@@ -3475,9 +3475,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path14, value) {
+      addIn(path15, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path14, value);
+          this.contents.addIn(path15, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3552,14 +3552,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path14) {
-        if (Collection.isEmptyPath(path14)) {
+      deleteIn(path15) {
+        if (Collection.isEmptyPath(path15)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path14) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path15) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3574,10 +3574,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path14, keepScalar) {
-        if (Collection.isEmptyPath(path14))
+      getIn(path15, keepScalar) {
+        if (Collection.isEmptyPath(path15))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path14, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path15, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3588,10 +3588,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path14) {
-        if (Collection.isEmptyPath(path14))
+      hasIn(path15) {
+        if (Collection.isEmptyPath(path15))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path14) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path15) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3608,13 +3608,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path14, value) {
-        if (Collection.isEmptyPath(path14)) {
+      setIn(path15, value) {
+        if (Collection.isEmptyPath(path15)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path14), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path15), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path14, value);
+          this.contents.setIn(path15, value);
         }
       }
       /**
@@ -4453,17 +4453,17 @@ var require_resolve_block_scalar = __commonJS({
       if (!header)
         return { value: "", type: null, comment: "", range: [start, start, start] };
       const type = header.mode === ">" ? Scalar.Scalar.BLOCK_FOLDED : Scalar.Scalar.BLOCK_LITERAL;
-      const lines = scalar.source ? splitLines(scalar.source) : [];
-      let chompStart = lines.length;
-      for (let i = lines.length - 1; i >= 0; --i) {
-        const content = lines[i][1];
+      const lines2 = scalar.source ? splitLines(scalar.source) : [];
+      let chompStart = lines2.length;
+      for (let i = lines2.length - 1; i >= 0; --i) {
+        const content = lines2[i][1];
         if (content === "" || content === "\r")
           chompStart = i;
         else
           break;
       }
       if (chompStart === 0) {
-        const value2 = header.chomp === "+" && lines.length > 0 ? "\n".repeat(Math.max(1, lines.length - 1)) : "";
+        const value2 = header.chomp === "+" && lines2.length > 0 ? "\n".repeat(Math.max(1, lines2.length - 1)) : "";
         let end2 = start + header.length;
         if (scalar.source)
           end2 += scalar.source.length;
@@ -4473,7 +4473,7 @@ var require_resolve_block_scalar = __commonJS({
       let offset = scalar.offset + header.length;
       let contentStart = 0;
       for (let i = 0; i < chompStart; ++i) {
-        const [indent, content] = lines[i];
+        const [indent, content] = lines2[i];
         if (content === "" || content === "\r") {
           if (header.indent === 0 && indent.length > trimIndent)
             trimIndent = indent.length;
@@ -4493,17 +4493,17 @@ var require_resolve_block_scalar = __commonJS({
         }
         offset += indent.length + content.length + 1;
       }
-      for (let i = lines.length - 1; i >= chompStart; --i) {
-        if (lines[i][0].length > trimIndent)
+      for (let i = lines2.length - 1; i >= chompStart; --i) {
+        if (lines2[i][0].length > trimIndent)
           chompStart = i + 1;
       }
       let value = "";
       let sep = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
-        value += lines[i][0].slice(trimIndent) + "\n";
+        value += lines2[i][0].slice(trimIndent) + "\n";
       for (let i = contentStart; i < chompStart; ++i) {
-        let [indent, content] = lines[i];
+        let [indent, content] = lines2[i];
         offset += indent.length + content.length + 1;
         const crlf = content[content.length - 1] === "\r";
         if (crlf)
@@ -4540,8 +4540,8 @@ var require_resolve_block_scalar = __commonJS({
         case "-":
           break;
         case "+":
-          for (let i = chompStart; i < lines.length; ++i)
-            value += "\n" + lines[i][0].slice(trimIndent);
+          for (let i = chompStart; i < lines2.length; ++i)
+            value += "\n" + lines2[i][0].slice(trimIndent);
           if (value[value.length - 1] !== "\n")
             value += "\n";
           break;
@@ -4616,10 +4616,10 @@ var require_resolve_block_scalar = __commonJS({
       const first = split[0];
       const m = first.match(/^( *)/);
       const line0 = m?.[1] ? [m[1], first.slice(m[1].length)] : ["", first];
-      const lines = [line0];
+      const lines2 = [line0];
       for (let i = 1; i < split.length; i += 2)
-        lines.push([split[i], split[i + 1]]);
-      return lines;
+        lines2.push([split[i], split[i + 1]]);
+      return lines2;
     }
     exports.resolveBlockScalar = resolveBlockScalar;
   }
@@ -5575,9 +5575,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path14) => {
+    visit.itemAtPath = (cst, path15) => {
       let item = cst;
-      for (const [field, index] of path14) {
+      for (const [field, index] of path15) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5586,23 +5586,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path14) => {
-      const parent = visit.itemAtPath(cst, path14.slice(0, -1));
-      const field = path14[path14.length - 1][0];
+    visit.parentCollection = (cst, path15) => {
+      const parent = visit.itemAtPath(cst, path15.slice(0, -1));
+      const field = path15[path15.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path14, item, visitor) {
-      let ctrl = visitor(item, path14);
+    function _visit(path15, item, visitor) {
+      let ctrl = visitor(item, path15);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path14.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path15.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5613,10 +5613,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path14);
+            ctrl = ctrl(item, path15);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path14) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path15) : ctrl;
     }
     exports.visit = visit;
   }
@@ -6918,14 +6918,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs15 = this.flowScalar(this.type);
+              const fs16 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs15, sep: [] });
+                map.items.push({ start, key: fs16, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs15);
+                this.stack.push(fs16);
               } else {
-                Object.assign(it, { key: fs15, sep: [] });
+                Object.assign(it, { key: fs16, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7053,13 +7053,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs15 = this.flowScalar(this.type);
+              const fs16 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs15, sep: [] });
+                fc.items.push({ start: [], key: fs16, sep: [] });
               else if (it.sep)
-                this.stack.push(fs15);
+                this.stack.push(fs16);
               else
-                Object.assign(it, { key: fs15, sep: [] });
+                Object.assign(it, { key: fs16, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7267,7 +7267,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse(src, reviver, options) {
+    function parse2(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7308,7 +7308,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse;
+    exports.parse = parse2;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument;
     exports.stringify = stringify;
@@ -7368,7 +7368,7 @@ var require_dist = __commonJS({
 });
 
 // core/factoryctl/bin/factoryctl.mjs
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 
 // core/factoryctl/lib/util.mjs
 import fs from "node:fs";
@@ -7595,8 +7595,8 @@ function newRun(root, { task, issue, unattended = false, arch }) {
   if (!task) throw new FactoryError("a task or --issue is required");
   const existing = issue && listRuns(root).find((r) => r.issue === Number(issue) && !["done", "failed"].includes(r.status));
   if (existing) throw new FactoryError(`issue #${issue} already has run ${existing.id} (${existing.status}); resume it instead`);
-  const stamp = now().replace(/[-:]/g, "").slice(0, 15).replace("T", "-");
-  let id = `${stamp}-${issue ? `issue-${issue}` : slugify(task, 32)}`;
+  const stamp2 = now().replace(/[-:]/g, "").slice(0, 15).replace("T", "-");
+  let id = `${stamp2}-${issue ? `issue-${issue}` : slugify(task, 32)}`;
   for (let n = 2; fs3.existsSync(runDir(root, id)); n++) id = `${id.replace(/-\d$/, "")}-${n}`;
   const run = {
     id,
@@ -8066,7 +8066,7 @@ function readRecords(root, id) {
   const t = text(at(root, id, "records.jsonl"));
   return t ? t.split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
 }
-var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+var sleep = (ms2) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms2);
 function acquire(dir, waitMs) {
   fs4.mkdirSync(dir, { recursive: true });
   const file = path4.join(dir, "refresh.lock");
@@ -8723,8 +8723,8 @@ function containers(root) {
 }
 function clean(root, keep = 3) {
   const list = (args) => (spawnSync2("docker", args, { encoding: "utf8" }).stdout || "").split("\n").filter(Boolean);
-  const label = `label=factory.repo=${repoName(root)}`;
-  const running = list(["ps", "-aq", "--filter", label]);
+  const label2 = `label=factory.repo=${repoName(root)}`;
+  const running = list(["ps", "-aq", "--filter", label2]);
   if (running.length) spawnSync2("docker", ["rm", "-f", ...running]);
   const images = list(["images", `factory/${repoName(root)}`, "--format", "{{.Repository}}:{{.Tag}}"]).slice(keep);
   if (images.length) spawnSync2("docker", ["rmi", ...images]);
@@ -9165,9 +9165,9 @@ ${END}`;
   writeFile(file, next);
   report[old ? "updated" : "created"].push(rel);
 }
-function appendLines(root, rel, lines, report) {
+function appendLines(root, rel, lines2, report) {
   const old = read(root, rel);
-  const missing = lines.filter((l) => !old.split("\n").includes(l));
+  const missing = lines2.filter((l) => !old.split("\n").includes(l));
   if (!missing.length) return report.unchanged.push(rel);
   writeFile(path10.join(root, rel), `${old}${old && !old.endsWith("\n") ? "\n" : ""}${missing.join("\n")}
 `);
@@ -9273,8 +9273,8 @@ function doctor(root) {
 }
 
 // core/factoryctl/lib/dashboard.mjs
-import fs13 from "node:fs";
-import path13 from "node:path";
+import fs14 from "node:fs";
+import path14 from "node:path";
 import http from "node:http";
 import crypto5 from "node:crypto";
 import { spawn } from "node:child_process";
@@ -9384,13 +9384,56 @@ function projectsCommand(sub, more, flags) {
 // core/factoryctl/lib/central.mjs
 import fs12 from "node:fs";
 import path12 from "node:path";
+
+// core/factoryctl/dashboard/economics-model.js
+var ms = (t) => t instanceof Date ? t.getTime() : Date.parse(t);
+var valid = (n) => Number.isFinite(n);
+var labelOf = (asOf) => asOf ? `Estimate from API list prices as of ${asOf}` : "Estimate from API list prices";
+function unionMs(agents, windows, now2) {
+  const ok = ([s, e]) => valid(s) && valid(e) && e >= s;
+  let spans = (agents || []).map((a) => [ms(a.started), ms(a.ended ?? a.last_seen)]).filter(ok);
+  if (!spans.length) spans = (windows || []).map((w) => [ms(w.start), ms(w.end ?? now2)]).filter(ok);
+  let total = 0;
+  let edge = -Infinity;
+  for (const [s, e] of spans.sort((a, b) => a[0] - b[0])) {
+    if (e <= edge) continue;
+    total += e - Math.max(s, edge);
+    edge = e;
+  }
+  return total;
+}
+var waitsOf = (approvals, now2) => (approvals || []).map((a) => ({
+  gate: a.name,
+  requested: a.requested,
+  decided: a.decided ?? null,
+  ms: Math.max(0, ms(a.decided ?? now2) - ms(a.requested)) || 0
+}));
+var waitingMs = (approvals, now2) => waitsOf(approvals, now2).reduce((sum2, w) => sum2 + w.ms, 0);
+function cacheHitRate(tokens) {
+  if (!tokens) return null;
+  const total = (tokens.input || 0) + (tokens.cache_read || 0) + (tokens.cache_write_5m || 0) + (tokens.cache_write_1h || 0);
+  return total > 0 ? (tokens.cache_read || 0) / total : null;
+}
+function median(rows, key) {
+  const list = rows || [];
+  const values = list.filter((r) => r.coverage === "full" && typeof r[key] === "number").map((r) => r[key]).sort((a, b) => a - b);
+  const mid = values.length >> 1;
+  const value = !values.length ? null : values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+  return { value, over: values.length, excluded: list.length - values.length };
+}
+function medianOf(rows) {
+  const usd2 = median(rows, "usd");
+  return { usd: usd2.value, messages: median(rows, "messages").value, over: usd2.over, excluded: usd2.excluded };
+}
+
+// core/factoryctl/lib/central.mjs
 var NEEDS_YOU = ["awaiting_human", "pr_open", "blocked", "failed"];
 var r64 = (x) => Math.round(x * 1e6) / 1e6;
+var hide = (root, e) => String(e.message).split(root).join(".");
 function projectSummary(project, now2) {
   const out = { id: project.id, name: project.name, available: false, running: 0, needs_you: 0, cost_today_usd: null, unreadable: 0, error: null };
   if (!folderExists(project.root)) return out;
   out.available = true;
-  const hide = (e) => String(e.message).split(project.root).join(".");
   try {
     const dir = runsDir(project.root);
     for (const id of fs12.existsSync(dir) ? fs12.readdirSync(dir) : []) {
@@ -9405,7 +9448,7 @@ function projectSummary(project, now2) {
       else if (NEEDS_YOU.includes(run?.status)) out.needs_you++;
     }
   } catch (e) {
-    out.error = hide(e);
+    out.error = hide(project.root, e);
     return out;
   }
   try {
@@ -9413,36 +9456,503 @@ function projectSummary(project, now2) {
     const rows = reportData(project.root).runs.filter((r) => new Date(r.created).toDateString() === day);
     out.cost_today_usd = r64(rows.reduce((sum2, r) => sum2 + (typeof r.usd === "number" ? r.usd : 0), 0));
   } catch (e) {
-    out.error = hide(e);
+    out.error = hide(project.root, e);
   }
   return out;
+}
+function allEconomics(projects) {
+  const rows = [];
+  const infos = [];
+  const totals = { runs: 0, messages: 0, usd: 0, tokens: {}, runs_without_cost: 0 };
+  let asOf = null;
+  for (const p of projects) {
+    const info = { id: p.id, name: p.name, available: folderExists(p.root), error: null, as_of: null };
+    infos.push(info);
+    if (!info.available) continue;
+    try {
+      const d = reportData(p.root);
+      info.as_of = d.as_of;
+      if (!asOf || d.as_of > asOf) asOf = d.as_of;
+      rows.push(...d.runs.map((r) => ({ ...r, project: p.id, project_name: p.name })));
+      for (const k of ["runs", "messages", "usd", "runs_without_cost"]) totals[k] += d.totals[k];
+      for (const [k, n] of Object.entries(d.totals.tokens)) totals.tokens[k] = (totals.tokens[k] || 0) + n;
+    } catch (e) {
+      info.error = hide(p.root, e);
+    }
+  }
+  totals.usd = r64(totals.usd);
+  rows.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  return { label: labelOf(asOf), as_of: asOf, runs: rows, totals, cache_hit_rate: cacheHitRate(totals.tokens), median: medianOf(rows), projects: infos };
+}
+
+// core/factoryctl/lib/board.mjs
+import fs13 from "node:fs";
+import path13 from "node:path";
+
+// core/factoryctl/dashboard/summary.js
+var HEAD = /^#{2,3}[ \t]+summary[ \t]*$/i;
+var ANY_HEAD = /^#{1,6}(?:[ \t]|$)/;
+var OTHER_HEAD = /^#{2,3}(?:[ \t]|$)/;
+var WINDOW = 8192;
+var MAX_BULLETS = 5;
+var MAX_TEXT = 140;
+function parseSummary(text2) {
+  if (typeof text2 !== "string" || !text2) return null;
+  const lines2 = text2.split(/\r?\n/);
+  let offset = 0;
+  let at2 = -1;
+  for (let i = 0; i < lines2.length; i++) {
+    if (offset >= WINDOW) return null;
+    if (HEAD.test(lines2[i])) {
+      at2 = i;
+      break;
+    }
+    if (OTHER_HEAD.test(lines2[i])) return null;
+    offset += lines2[i].length + 1;
+  }
+  if (at2 < 0) return null;
+  const bullets2 = [];
+  let cur = null;
+  for (const line of lines2.slice(at2 + 1)) {
+    const bullet = /^[-*] (.+)/.exec(line);
+    if (ANY_HEAD.test(line)) break;
+    if (bullet) {
+      if (cur !== null) bullets2.push(cur);
+      cur = bullet[1].trim();
+    } else if (/^ {2,}\S|^\t\S/.test(line) && cur !== null) {
+      cur += ` ${line.trim()}`;
+    } else if (line.trim() !== "") break;
+  }
+  if (cur !== null) bullets2.push(cur);
+  const found = bullets2.filter(Boolean).slice(0, MAX_BULLETS);
+  return found.length ? found : null;
+}
+function statusText(bullets2) {
+  const first = Array.isArray(bullets2) ? bullets2[0] : bullets2;
+  if (typeof first !== "string") return null;
+  let s = first.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`([^`]*)`/g, "$1").replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, "$1").replace(/\*(?=\S)([^*]*?\S)\*/g, "$1").replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, "$1$2").replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  if (s.length > MAX_TEXT) {
+    s = s.slice(0, MAX_TEXT - 1);
+    if (/[\uD800-\uDBFF]$/.test(s)) s = s.slice(0, -1);
+    s += "\u2026";
+  }
+  return s;
+}
+function summaryFromTriage(triage) {
+  const list = triage && Array.isArray(triage.summary) ? triage.summary : null;
+  if (!list) return null;
+  const found = list.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()).slice(0, MAX_BULLETS);
+  return found.length ? found : null;
+}
+function summaryFromFindings(findings) {
+  if (typeof findings !== "string") return null;
+  const found = [];
+  for (const line of findings.replace(/^\s+/, "").split(/\r?\n/)) {
+    const m = /^- (.+)/.exec(line);
+    if (!m || !m[1].trim()) break;
+    found.push(m[1].trim());
+  }
+  return found.length ? found.slice(0, MAX_BULLETS) : null;
+}
+
+// core/factoryctl/dashboard/board-model.js
+var FAST = ["triage", "spec", "implement", "revise"];
+var TEN_MIN = 6e5;
+var STATE = { running: "active", awaiting_human: "waiting", blocked: "blocked", failed: "failed", pr_open: "pr", done: "done" };
+var CHIP = { GREEN: "PASS", ACCEPT: "PASS", RED: "REJECT", MISCONFIGURED: "REJECT", REJECT: "REJECT" };
+var modelFor = (stage, cfg) => stage.model || (stage.agent ? cfg?.models?.[stage.model_tier || (FAST.includes(stage.id) ? "fast" : "deep")] ?? null : null);
+var roleOf = (name) => String(name || "").replace(/^.*:/, "").replace(/^factory-/, "");
+var label = (id) => id === "pr" ? "PR review" : id.charAt(0).toUpperCase() + id.slice(1);
+var titleOf = (task) => {
+  const first = String(task ?? "").split("\n")[0].trim();
+  return first.length > 60 ? `${first.slice(0, 59)}\u2026` : first;
+};
+function buildColumns(cfg, runs = [], cards = []) {
+  const cols = [];
+  const agentOf = {};
+  const make = (id, lab, kind, over = {}) => ({ id, label: lab, stages: [], role: "", model: null, kind, count: 0, dimmed: false, ...over });
+  for (const s of cfg?.pipeline || []) {
+    const home = s.trigger && s.agent && cols.find((c) => agentOf[c.id] === s.agent);
+    if (home) {
+      home.stages.push(s.id);
+      continue;
+    }
+    agentOf[s.id] = s.agent;
+    const n = s.debate?.proposers;
+    const role = s.agent ? roleOf(s.agent) + (n ? ` + ${n} proposers` : "") : s.id === "pr" ? "you (GitHub)" : "you";
+    cols.push(make(s.id, label(s.id), s.agent ? "agent" : "human", { stages: [s.id], role, model: modelFor(s, cfg) }));
+  }
+  if (cards.some((c) => c.column === "other")) cols.push(make("other", "Other", "other"));
+  if (cfg) cols.push(make("done", "Done", "done"));
+  for (const c of cols) {
+    c.count = cards.filter((x) => x.column === c.id).length;
+    const own = runs.map((r) => (r.stages || []).filter((s) => c.stages.includes(s.id))).filter((l) => l.length);
+    c.dimmed = own.length > 0 && own.every((l) => l.every((s) => s.status === "skipped"));
+  }
+  return cols;
+}
+function placeRun(run, columns) {
+  const home = (stage) => columns.find((c) => c.stages.includes(stage))?.id ?? "other";
+  if (run.status === "done") return { stage: "done", column: columns.some((c) => c.id === "done") ? "done" : "other" };
+  if (run.status === "pr_open") return { stage: "pr", column: home("pr") };
+  const list = run.stages || [];
+  const hit = list.find((s) => ["running", "gated", "failed"].includes(s.status)) || list.find((s) => s.status === "pending" && !s.trigger) || list.findLast((s) => s.status !== "skipped");
+  return hit ? { stage: hit.id, column: home(hit.id) } : { stage: null, column: "other" };
+}
+var rejects = (events2, stages) => {
+  const on = new Set((stages || []).filter((s) => s.loop?.on_reject).map((s) => s.id));
+  return (events2 || []).filter((e) => e.type === "verdict" && on.has(e.stage) && e.data?.verdict === "REJECT").map((e) => ({ ts: e.ts, slice: e.data?.slice ?? 1 }));
+};
+var roundOf = (events2, stages, slice = 1) => 1 + rejects(events2, stages).filter((r) => r.slice === slice).length;
+var chipFor = (raw, { skipped = false } = {}) => skipped ? { result: "skipped", raw: null } : { result: raw && CHIP[raw] || "pending", raw: raw ?? null };
+function roundsOf(events2, stages, gates2, slices = 1) {
+  const rej = rejects(events2, stages);
+  const crit = (stages || []).find((s) => s.id === "critique");
+  const out = [];
+  for (let slice = 1; slice <= slices; slice++) {
+    const ends = rej.filter((r) => r.slice === slice).map((r) => r.ts);
+    const votes = (events2 || []).filter((e) => e.type === "verdict" && (e.data?.slice ?? 1) === slice);
+    const runs = (gates2 || []).filter((g) => g.level !== "fast" && (g.slice ?? 1) === slice).sort((a, b) => ms(a.ts) - ms(b.ts));
+    [...ends, null].forEach((end, i) => {
+      const [from, to] = [i ? ms(ends[i - 1]) : -Infinity, end ? ms(end) : Infinity];
+      const last = (list) => list.filter((x) => ms(x.ts) > from && ms(x.ts) <= to).at(-1);
+      const said = (id) => last(votes.filter((e) => e.stage === id))?.data.verdict;
+      out.push({ slice, round: i + 1, gate: chipFor(last(runs)?.status), verifier: chipFor(said("verify")), critic: chipFor(said("critique"), { skipped: !crit || crit.status === "skipped" }), ts: end });
+    });
+  }
+  return out;
+}
+function agentState(agent, status, now2, timeoutMin = 90) {
+  if (agent.ended) return "done";
+  if (status !== "running") return "ended";
+  if (!agent.started) return "unknown";
+  return ms(now2) - ms(agent.last_seen) < (agent.open_tool ? timeoutMin * 6e4 : TEN_MIN) ? "running" : "stale";
+}
+function buildAgents(events2, { status, now: now2, timeoutMin = 90, slice = 1, stages = [] }) {
+  const rows = /* @__PURE__ */ new Map();
+  const calls = [];
+  const rej = rejects(events2, stages);
+  const verdicts = events2.filter((e) => e.type === "verdict");
+  let stage = null;
+  for (const e of events2) {
+    if (e.type === "stage.start") stage = e.stage;
+    if (!e.agent_id) {
+      if (e.type === "hook.PreToolUse" && /^(Agent|Task)$/.test(e.data?.tool)) calls.push(e.data.description || null);
+      continue;
+    }
+    if (!rows.has(e.agent_id)) rows.set(e.agent_id, { agent_id: e.agent_id, agent: null, stage, started: null, ended: null, last_seen: e.ts, open_tool: false, tool: null, called: null });
+    const a = rows.get(e.agent_id);
+    if (e.agent) a.agent = e.agent;
+    a.last_seen = e.ts;
+    if (e.type === "hook.SubagentStart") {
+      a.started = e.ts;
+      a.called = calls.shift() ?? null;
+    } else if (e.type === "hook.SubagentStop") a.ended = e.ts;
+    else if (/^hook\.(Pre|Post)ToolUse/.test(e.type)) {
+      a.open_tool = e.type === "hook.PreToolUse";
+      a.tool = `${e.data?.tool || ""} ${e.data?.command || e.data?.file || ""}`.trim();
+    }
+  }
+  return [...rows.values()].filter((a) => a.agent).map((a) => {
+    const state = agentState(a, status, now2, timeoutMin);
+    const at2 = ms(a.started || a.last_seen);
+    const next = verdicts.find((v) => ms(v.ts) >= at2);
+    const sl = next ? next.data?.slice ?? 1 : slice;
+    return {
+      agent_id: a.agent_id,
+      agent: a.agent,
+      role: roleOf(a.agent),
+      stage: a.stage,
+      slice: sl,
+      round: 1 + rej.filter((r) => r.slice === sl && ms(r.ts) < at2).length,
+      state,
+      started: a.started,
+      ended: a.ended,
+      last_seen: a.last_seen,
+      ms: a.started ? Math.max(0, ms(a.ended ?? a.last_seen) - at2) : 0,
+      status: state === "running" ? a.tool || a.called : a.called,
+      usd: null,
+      model_seen: null
+    };
+  });
+}
+var minutesSince = (ts, now2) => Math.max(0, Math.floor((ms(now2) - ms(ts)) / 6e4));
+function liveOf(agents, events2, { status, stage, now: now2 }) {
+  const on = status === "running";
+  if (!events2.some((e) => e.type === "hook.SubagentStart")) {
+    const last = events2.at(-1);
+    return { text: on ? `${stage || "run"} \xB7 last activity ${last ? minutesSince(last.ts, now2) : 0} min ago` : null, running: 0, total: 0, stale: 0, mode: "stage" };
+  }
+  let scope = agents.filter((a) => a.stage === stage);
+  if (!scope.length) scope = agents.filter((a) => a.state === "running" || a.state === "stale");
+  const of = (state) => scope.filter((a) => a.state === state);
+  const [running, stale] = [of("running"), of("stale")];
+  const group = (role) => {
+    const n = scope.filter((a) => a.role === role).length;
+    return n > 1 ? `${n} ${role}s` : role;
+  };
+  let text2 = "no agent running";
+  if (running.length) text2 = scope.length === 1 ? `${scope[0].role} running` : `${[...new Set(scope.map((a) => a.role))].map(group).join(" + ")}, ${running.length} running`;
+  else if (stale.length) {
+    const a = stale.reduce((x, y) => ms(y.last_seen) > ms(x.last_seen) ? y : x);
+    text2 = `${a.role}: no signal for ${minutesSince(a.last_seen, now2)} min`;
+  }
+  return { text: on ? text2 : null, running: running.length, total: scope.length, stale: stale.length, mode: "agents" };
+}
+function cardParts(f, now2) {
+  const { run, events: events2 = [], approvals = [], gates: gates2 = [], columns, cost = null, status_line = null, cost_refresh = null, timeoutMin = 90 } = f;
+  const stages = run.stages || [];
+  const slice = run.slice || 1;
+  const { stage, column } = placeRun(run, columns);
+  const agents = buildAgents(events2, { status: run.status, now: now2, timeoutMin, slice, stages });
+  const rounds = roundsOf(events2, stages, gates2, slice);
+  const open = approvals.find((g) => g.status === "pending");
+  const https = typeof run.pr === "string" && run.pr.startsWith("https://");
+  let needs = null;
+  if (run.status === "awaiting_human" && open) needs = { kind: "gate", gate: open.name, artifact: open.artifact ?? null };
+  else if (run.status === "pr_open") needs = { kind: "pr", url: https ? run.pr : null, command: !https && run.branch ? `git diff ${run.base_branch || "main"}...${run.branch}` : null };
+  else if (run.status === "blocked" || run.status === "failed") needs = { kind: "blocked", reason: run.reason ?? null };
+  const card = {
+    id: run.id,
+    title: titleOf(run.task),
+    issue: run.issue ?? null,
+    column,
+    stage,
+    status: run.status,
+    slice,
+    slices: run.slices || 1,
+    round: roundOf(events2, stages, slice),
+    revision: events2.filter((e) => e.type === "stage.triggered").length || null,
+    state: STATE[run.status] || "waiting",
+    live: liveOf(agents, events2, { status: run.status, stage, now: now2 }),
+    chips: rounds.map(({ ts, ...chips }) => chips),
+    started: run.created,
+    ended: run.status === "done" ? run.ended ?? run.updated ?? null : null,
+    needs,
+    cost,
+    cost_refresh,
+    status_line
+  };
+  return { card, rounds, agents };
+}
+var buildCard = (f, now2) => cardParts(f, now2).card;
+
+// core/factoryctl/lib/board.mjs
+var IDLE = { state: "idle", last_tick: null, current: null };
+var DONE_MAX = 20;
+var SETTLED2 = ["done", "blocked", "failed"];
+var LATEST = ["triage.json", "arch/decision.md", "arch/ARCHITECTURE.md", "spec/SPEC.md", "verify.json", "critique.json", "pr-body.md"];
+var r65 = (x) => Math.round(x * 1e6) / 1e6;
+var when = (c) => Date.parse(c.ended ?? c.started) || 0;
+function ledgerTotal(root) {
+  try {
+    const { lines: lines2 } = readLedger(root);
+    const usd2 = lines2.reduce((sum2, l) => sum2 + (typeof l.usd === "number" ? l.usd : 0), 0);
+    return { runs: lines2.length, usd: r65(usd2) };
+  } catch (e) {
+    return { runs: null, usd: null, error: e.message };
+  }
+}
+var parse = (text2) => {
+  try {
+    return JSON.parse(text2);
+  } catch {
+    return void 0;
+  }
+};
+var lines = (file) => {
+  try {
+    return fs13.readFileSync(file, "utf8").split("\n").filter(Boolean).map(parse).filter((e) => e && typeof e === "object");
+  } catch {
+    return [];
+  }
+};
+function readFacts(root, id) {
+  const dir = runDir(root, id);
+  const run = readJson(path13.join(dir, "run.json"));
+  if (!run) return null;
+  const [approvals, gates2] = [[], []];
+  let names = [];
+  try {
+    names = fs13.readdirSync(path13.join(dir, "gates")).sort();
+  } catch {
+  }
+  for (const f of names) {
+    let g;
+    try {
+      g = parse(fs13.readFileSync(path13.join(dir, "gates", f), "utf8"));
+    } catch {
+      continue;
+    }
+    if (g && f.startsWith("approval-")) approvals.push(g);
+    else if (g && /^(fast|full|deep)-/.test(f)) gates2.push(g);
+  }
+  return { run, events: lines(path13.join(dir, "events.jsonl")), approvals, gates: gates2 };
+}
+function statusLine(dir) {
+  const from = LATEST.findLast((rel) => fs13.existsSync(path13.join(dir, rel)));
+  if (!from) return null;
+  try {
+    const text2 = fs13.readFileSync(path13.join(dir, from), "utf8");
+    const json = from.endsWith(".json") ? JSON.parse(text2) : null;
+    const bullets2 = json ? from === "triage.json" ? summaryFromTriage(json) : summaryFromFindings(json.findings) : parseSummary(text2);
+    const line = statusText(bullets2);
+    return line ? { text: line, from } : null;
+  } catch {
+    return null;
+  }
+}
+function cardCost(root, id) {
+  try {
+    const s = readSummary(root, id);
+    return s ? { usd: s.usd, coverage: s.coverage, as_of: s.as_of, generated: s.generated, estimate: true } : null;
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+var loadCfg = (root) => {
+  try {
+    return { cfg: loadConfig(root), error: null };
+  } catch (e) {
+    return { cfg: null, error: e.message };
+  }
+};
+var cache = /* @__PURE__ */ new Map();
+function stamp(root, id, columns) {
+  const dir = runDir(root, id);
+  const stat = (f) => {
+    try {
+      const s = fs13.statSync(path13.join(dir, f));
+      return `${s.mtimeMs}:${s.size}`;
+    } catch {
+      return "-";
+    }
+  };
+  return [stat("run.json"), stat("events.jsonl"), stat("cost/summary.json"), columns.map((c) => `${c.id}:${c.stages}`).join(",")].join("|");
+}
+function cardOf(root, id, cfg, columns, now2) {
+  const key = `${root}\0${id}`;
+  const sig = stamp(root, id, columns);
+  const hit = cache.get(key);
+  if (hit?.sig === sig) return hit;
+  const f = readFacts(root, id);
+  if (!f) return null;
+  const card = buildCard({ ...f, columns, cost: cardCost(root, id), status_line: statusLine(runDir(root, id)), timeoutMin: cfg?.limits.run_timeout_min }, now2);
+  if (!SETTLED2.includes(f.run.status)) return { run: f.run, card };
+  if (cache.size > 1e3) cache.clear();
+  cache.set(key, { sig, run: f.run, card });
+  return cache.get(key);
+}
+function buildBoard(root, { now: now2 = /* @__PURE__ */ new Date(), poller = IDLE, refreshOf = () => null } = {}) {
+  const { cfg, error } = loadCfg(root);
+  const columns = buildColumns(cfg);
+  const [runs, cards, unreadable] = [[], [], []];
+  let ids = [];
+  try {
+    ids = fs13.readdirSync(runsDir(root), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  } catch {
+  }
+  for (const id of ids) {
+    try {
+      const got = cardOf(root, id, cfg, columns, now2);
+      if (!got) continue;
+      runs.push(got.run);
+      cards.push({ ...got.card, cost_refresh: refreshOf(id) });
+    } catch (e) {
+      unreadable.push({ id, error: e.message });
+    }
+  }
+  cards.sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
+  const hidden = new Set(cards.filter((c) => c.status === "done").sort((a, b) => when(b) - when(a)).slice(DONE_MAX).map((c) => c.id));
+  const shown = cards.filter((c) => !hidden.has(c.id));
+  return {
+    repo: path13.basename(root),
+    error,
+    server_now: now2.toISOString(),
+    review_queue_max: cfg?.limits.review_queue_max ?? null,
+    columns: buildColumns(cfg, runs, shown),
+    cards: shown,
+    unreadable,
+    hidden_done: hidden.size,
+    ledger: ledgerTotal(root),
+    poller
+  };
+}
+function boardOf(root, id, now2 = /* @__PURE__ */ new Date()) {
+  const { cfg } = loadCfg(root);
+  const f = readFacts(root, id);
+  if (!f) throw new Error(`run not found: ${id}`);
+  const { card, rounds, agents } = cardParts({ ...f, columns: buildColumns(cfg), cost: cardCost(root, id), status_line: statusLine(runDir(root, id)), timeoutMin: cfg?.limits.run_timeout_min }, now2);
+  let records = [];
+  try {
+    records = readRecords(root, id);
+  } catch {
+  }
+  const rows = agents.map((a) => {
+    const mine = records.filter((r) => r.agent_id === a.agent_id);
+    const priced = mine.filter((r) => typeof r.usd === "number");
+    return { ...a, usd: priced.length ? r65(priced.reduce((sum2, r) => sum2 + r.usd, 0)) : null, model_seen: mine.at(-1)?.model ?? null };
+  });
+  let summary = null;
+  try {
+    summary = readSummary(root, id);
+  } catch {
+  }
+  const windows = [];
+  for (const e of f.events) {
+    if (e.type === "stage.start") {
+      for (const w of windows) w.end ??= e.ts;
+      windows.push({ stage: e.stage, start: e.ts, end: null });
+    } else if (e.type === "stage.end") {
+      const w = windows.findLast((x) => x.stage === e.stage && !x.end);
+      if (w) w.end = e.ts;
+    }
+  }
+  const usdOf = (groups) => Object.fromEntries(Object.entries(groups || {}).map(([k, v]) => [k, v.usd]));
+  const economics = {
+    by_stage: usdOf(summary?.by_stage),
+    by_model: Object.fromEntries(Object.entries(summary?.by_model || {}).map(([k, v]) => [k, { usd: v.usd, tokens: v.tokens }])),
+    working_ms: unionMs(rows, windows, now2),
+    waiting_ms: waitingMs(f.approvals, now2),
+    waits: waitsOf(f.approvals, now2),
+    cache_hit_rate: cacheHitRate(summary?.tokens),
+    coverage: summary?.coverage ?? null,
+    as_of: summary?.as_of ?? null,
+    label: summary ? labelOf(summary.as_of) : null
+  };
+  return { card, rounds, agents: rows, economics };
+}
+function buildEconomics(root) {
+  const d = reportData(root);
+  return { label: labelOf(d.as_of), as_of: d.as_of, runs: d.runs, totals: d.totals, cache_hit_rate: cacheHitRate(d.totals.tokens), median: medianOf(d.runs) };
 }
 
 // core/factoryctl/lib/dashboard.mjs
 var TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 var TEXT = /\.(md|json|jsonl|log|txt)$/;
 function artifacts(dir, base = dir) {
-  if (!fs13.existsSync(dir)) return [];
-  return fs13.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full2 = path13.join(dir, e.name);
+  if (!fs14.existsSync(dir)) return [];
+  return fs14.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full2 = path14.join(dir, e.name);
     if (e.isDirectory()) return artifacts(full2, base);
-    return TEXT.test(e.name) ? [path13.relative(base, full2)] : [];
+    return TEXT.test(e.name) ? [path14.relative(base, full2)] : [];
   }).sort();
 }
 function confined(dir, rel) {
   if (!rel || !TEXT.test(rel)) return null;
-  const full2 = path13.resolve(dir, rel);
-  if (!full2.startsWith(path13.resolve(dir) + path13.sep) || !fs13.existsSync(full2)) return null;
-  const real2 = fs13.realpathSync(full2);
-  return real2.startsWith(fs13.realpathSync(dir) + path13.sep) ? real2 : null;
+  const full2 = path14.resolve(dir, rel);
+  if (!full2.startsWith(path14.resolve(dir) + path14.sep) || !fs14.existsSync(full2)) return null;
+  const real2 = fs14.realpathSync(full2);
+  return real2.startsWith(fs14.realpathSync(dir) + path14.sep) ? real2 : null;
 }
-function tail(file, lines) {
-  const text2 = fs13.readFileSync(file, "utf8");
-  return lines ? text2.split("\n").slice(-lines).join("\n") : text2;
+function tail(file, lines2) {
+  const text2 = fs14.readFileSync(file, "utf8");
+  return lines2 ? text2.split("\n").slice(-lines2).join("\n") : text2;
 }
 function events(root, id, limit = 300) {
-  const file = path13.join(runDir(root, id), "events.jsonl");
-  if (!fs13.existsSync(file)) return [];
+  const file = path14.join(runDir(root, id), "events.jsonl");
+  if (!fs14.existsSync(file)) return [];
   return tail(file, limit && limit + 1).split("\n").filter(Boolean).flatMap((l) => {
     try {
       return [JSON.parse(l)];
@@ -9482,15 +9992,6 @@ var full = (s) => ({
   by_model: s.by_model,
   coverage: s.coverage
 });
-function ledgerTotal(root) {
-  try {
-    const { lines } = readLedger(root);
-    const usd2 = lines.reduce((sum2, l) => sum2 + (typeof l.usd === "number" ? l.usd : 0), 0);
-    return { runs: lines.length, usd: Math.round(usd2 * 1e6) / 1e6 };
-  } catch (e) {
-    return { runs: null, usd: null, error: e.message };
-  }
-}
 function overview(root) {
   let cfg = null;
   let error = null;
@@ -9500,7 +10001,7 @@ function overview(root) {
     error = e.message;
   }
   return {
-    repo: path13.basename(root),
+    repo: path14.basename(root),
     error,
     review_queue_max: cfg?.limits.review_queue_max ?? null,
     runs: listRuns(root).map((r) => ({ ...r, gates: gates(root, r), cost: costOf(root, r.id, brief) })),
@@ -9510,7 +10011,7 @@ function overview(root) {
 function detail(root, id) {
   const run = loadRun(root, id);
   const dir = runDir(root, id);
-  const verdicts = fs13.readdirSync(path13.join(dir, "gates")).filter((f) => /^(fast|full|deep)-/.test(f)).map((f) => JSON.parse(fs13.readFileSync(path13.join(dir, "gates", f), "utf8"))).sort((a, b) => a.ts.localeCompare(b.ts));
+  const verdicts = fs14.readdirSync(path14.join(dir, "gates")).filter((f) => /^(fast|full|deep)-/.test(f)).map((f) => JSON.parse(fs14.readFileSync(path14.join(dir, "gates", f), "utf8"))).sort((a, b) => a.ts.localeCompare(b.ts));
   const all = events(root, id, 0);
   const history = all.filter((e) => e.type === "verdict");
   return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full) };
@@ -9527,7 +10028,7 @@ function resume(root, run, central) {
   const allow = cfg.dashboard.allow_resume;
   if (!(typeof allow === "boolean" ? allow : !central) || !run.unattended || !template2?.length) return false;
   const [cmd, ...args] = template2.map((a) => a.replaceAll("{id}", run.id));
-  const out = fs13.openSync(path13.join(runDir(root, run.id), "logs", "resume.log"), "a");
+  const out = fs14.openSync(path14.join(runDir(root, run.id), "logs", "resume.log"), "a");
   const child = spawn(cmd, args, { cwd: root, detached: true, stdio: ["ignore", out, out] });
   child.on("error", (e) => addEvent(root, run.id, "resume.failed", { error: e.message }));
   child.unref();
@@ -9539,11 +10040,12 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const only = central ? null : projectId(root);
   const registry = central ? registryResolver() : null;
   const resolve = opts.resolve || (central ? registry.resolve : (id) => id === only ? root : null);
-  const list = opts.list || (central ? registry.list : () => [{ id: only, name: path13.basename(root), root }]);
+  const list = opts.list || (central ? registry.list : () => [{ id: only, name: path14.basename(root), root }]);
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Set();
   const classic = ["index.html", "app.js", "markdown.js", "styles.css"];
-  const files = central ? ["summary.js"] : [...classic, "summary.js"];
+  const modules = ["summary.js", "board-model.js", "economics-model.js"];
+  const files = central ? modules : [...classic, ...modules];
   const missing = { error: "not found" };
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {
@@ -9575,10 +10077,11 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
       if (parts[0] !== "api") {
         const name = parts[0] || "index.html";
         if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
-        return send(res, 200, fs13.readFileSync(path13.join(assets, name)), TYPES[path13.extname(name)]);
+        return send(res, 200, fs14.readFileSync(path14.join(assets, name)), TYPES[path14.extname(name)]);
       }
       if (parts[1] === "projects") {
-        if (parts.length !== 2 || req.method !== "GET") return send(res, 404, missing);
+        if (req.method !== "GET" || parts.length > 3 || parts.length === 3 && parts[2] !== "economics") return send(res, 404, missing);
+        if (parts[2]) return send(res, 200, allEconomics(list()));
         const at2 = now2();
         const projects = list().map((p) => projectSummary(p, at2));
         return send(res, 200, central ? { mode: "central", server_now: at2.toISOString(), projects } : { mode: "single", projects });
@@ -9601,6 +10104,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
         req.on("end", () => {
           try {
             const { decision, comment } = JSON.parse(body || "{}");
+            if (decision === "reject" && !String(comment ?? "").trim()) return send(res, 400, { error: "comment required" });
             const run = loadRun(dir, rest[1]);
             const gate = decideGate(dir, run.id, rest[2], decision, { by: "dashboard", comment: String(comment || "") });
             send(res, 200, { gate, resumed: resume(dir, run, central) });
@@ -9618,7 +10122,9 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
       }
       if (rest[0] === "sandbox") return send(res, 200, containers(dir));
       if (rest[0] === "runs" && rest.length === 1) return send(res, 200, overview(dir));
-      if (rest[0] === "runs" && rest.length === 2) return send(res, 200, detail(dir, rest[1]));
+      if (rest[0] === "board" && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now2() }));
+      if (rest[0] === "economics" && rest.length === 1) return send(res, 200, buildEconomics(dir));
+      if (rest[0] === "runs" && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now2()) });
       if (rest[0] === "runs" && rest[2] === "artifact") {
         const run = loadRun(dir, rest[1]);
         const file = confined(runDir(dir, run.id), url.searchParams.get("path"));
@@ -9632,17 +10138,17 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   });
   let last = "";
   const timer = setInterval(() => {
-    if (central || !clients.size || !fs13.existsSync(runsDir(root))) return;
-    const stamp = fs13.readdirSync(runsDir(root)).flatMap((id) => ["run.json", "events.jsonl"].map((f) => {
+    if (central || !clients.size || !fs14.existsSync(runsDir(root))) return;
+    const stamp2 = fs14.readdirSync(runsDir(root)).flatMap((id) => ["run.json", "events.jsonl"].map((f) => {
       try {
-        const s = fs13.statSync(path13.join(runDir(root, id), f));
+        const s = fs14.statSync(path14.join(runDir(root, id), f));
         return `${id}/${f}:${s.mtimeMs}:${s.size}`;
       } catch {
         return "";
       }
     })).join("|");
-    if (stamp !== last) {
-      last = stamp;
+    if (stamp2 !== last) {
+      last = stamp2;
       for (const c of clients) c.write("data: changed\n\n");
     }
   }, stampMs);
@@ -9662,7 +10168,7 @@ function listen(server, port, token, onListening) {
 }
 function serve(root, port = 4747) {
   const { server, token } = createServer(root);
-  listen(server, port, token, (address) => writeJson(path13.join(root, ".factory", "dashboard.json"), { url: address, pid: process.pid }));
+  listen(server, port, token, (address) => writeJson(path14.join(root, ".factory", "dashboard.json"), { url: address, pid: process.pid }));
 }
 function serveAll(port = 4747) {
   readRegistry();
@@ -9696,7 +10202,7 @@ Every run command accepts --run <id>; the default is the current run.`;
 var print = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v, null, 2));
 var answersFrom = (value) => {
   if (!value || value === true) return {};
-  const text2 = fs14.existsSync(value) ? fs14.readFileSync(value, "utf8") : value;
+  const text2 = fs15.existsSync(value) ? fs15.readFileSync(value, "utf8") : value;
   return JSON.parse(text2);
 };
 function snapshot(root, id) {
@@ -9742,7 +10248,7 @@ function reportText(d) {
   const t = d.totals;
   return [...out, `total: ${t.runs} runs (${t.settled} settled, ${t.unsettled} unsettled), ${usd(t.usd)}, ${t.runs_without_cost} without cost data`, ...notes(d)];
 }
-function statusText(root) {
+function statusText2(root) {
   const cfg = loadConfig(root);
   syncRuns(root);
   settle(root);
@@ -9789,7 +10295,7 @@ async function main(argv) {
   const root = repoRoot();
   const runId = typeof flags.run === "string" ? flags.run : currentId(root);
   const run = () => loadRun(root, runId);
-  const maybeRun = () => runId && fs14.existsSync(runDir(root, runId)) ? run() : null;
+  const maybeRun = () => runId && fs15.existsSync(runDir(root, runId)) ? run() : null;
   switch (cmd) {
     case "config":
       return print(loadConfig(root));
@@ -9815,7 +10321,7 @@ async function main(argv) {
       return;
     }
     case "status":
-      return print(statusText(root));
+      return print(statusText2(root));
     case "dashboard":
       if (flags.all) return serveAll(flags.port ? Number(flags.port) : 4747);
       return serve(root, flags.port ? Number(flags.port) : loadConfig(root).dashboard.port);
@@ -9908,9 +10414,9 @@ async function main(argv) {
       if (res.status === "busy") throw new FactoryError(`cost refresh for run ${res.run} is busy (another process holds cost/refresh.lock); try again`);
       const summary = readSummary(root, res.run);
       if (flags.json) return print({ ...summary, refresh: res.status });
-      const lines = costText(run(), summary, res.status);
-      if (res.status === "kept") lines.push(`kept the stored summary: ${res.reason === "missing_transcript" ? "a transcript file is no longer there" : "the new scan found fewer messages or transcripts than the stored one"}; run cost --force to replace it`);
-      return print(lines.join("\n"));
+      const lines2 = costText(run(), summary, res.status);
+      if (res.status === "kept") lines2.push(`kept the stored summary: ${res.reason === "missing_transcript" ? "a transcript file is no longer there" : "the new scan found fewer messages or transcripts than the stored one"}; run cost --force to replace it`);
+      return print(lines2.join("\n"));
     }
     case "report": {
       if (flags.since !== void 0 && Number.isNaN(Date.parse(flags.since))) throw new FactoryError("--since must be a date such as 2026-11-03");

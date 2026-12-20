@@ -8,9 +8,9 @@ import { loadConfig } from './config.mjs';
 import { addEvent, decideGate, listRuns, loadRun, readGate, runDir, runsDir } from './run.mjs';
 import { containers } from './sandbox.mjs';
 import { readSummary } from './cost.mjs';
-import { readLedger } from './ledger.mjs';
 import { folderExists, isProjectId, projectId, readRegistry, registryResolver } from './projects.mjs';
-import { projectSummary } from './central.mjs';
+import { allEconomics, projectSummary } from './central.mjs';
+import { boardOf, buildBoard, buildEconomics, ledgerTotal } from './board.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const TEXT = /\.(md|json|jsonl|log|txt)$/;
@@ -81,16 +81,6 @@ const full = (s) => ({
   by_stage: s.by_stage, by_agent: s.by_agent, by_model: s.by_model, coverage: s.coverage,
 });
 
-function ledgerTotal(root) {
-  try {
-    const { lines } = readLedger(root);
-    const usd = lines.reduce((sum, l) => sum + (typeof l.usd === 'number' ? l.usd : 0), 0);
-    return { runs: lines.length, usd: Math.round(usd * 1e6) / 1e6 };
-  } catch (e) {
-    return { runs: null, usd: null, error: e.message };
-  }
-}
-
 function overview(root) {
   let cfg = null;
   let error = null;
@@ -155,7 +145,8 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   const assets = assetDir('dashboard');
   const clients = new Set();
   const classic = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
-  const files = central ? ['summary.js'] : [...classic, 'summary.js'];
+  const modules = ['summary.js', 'board-model.js', 'economics-model.js'];
+  const files = central ? modules : [...classic, ...modules];
   const missing = { error: 'not found' };
 
   const send = (res, code, body, type = 'application/json') => {
@@ -192,7 +183,8 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       }
 
       if (parts[1] === 'projects') {
-        if (parts.length !== 2 || req.method !== 'GET') return send(res, 404, missing);
+        if (req.method !== 'GET' || parts.length > 3 || (parts.length === 3 && parts[2] !== 'economics')) return send(res, 404, missing);
+        if (parts[2]) return send(res, 200, allEconomics(list()));
         const at = now();
         const projects = list().map((p) => projectSummary(p, at));
         return send(res, 200, central ? { mode: 'central', server_now: at.toISOString(), projects } : { mode: 'single', projects });
@@ -218,6 +210,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
         req.on('end', () => {
           try {
             const { decision, comment } = JSON.parse(body || '{}');
+            if (decision === 'reject' && !String(comment ?? '').trim()) return send(res, 400, { error: 'comment required' });
             const run = loadRun(dir, rest[1]);
             const gate = decideGate(dir, run.id, rest[2], decision, { by: 'dashboard', comment: String(comment || '') });
             send(res, 200, { gate, resumed: resume(dir, run, central) });
@@ -236,7 +229,9 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       }
       if (rest[0] === 'sandbox') return send(res, 200, containers(dir));
       if (rest[0] === 'runs' && rest.length === 1) return send(res, 200, overview(dir));
-      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, detail(dir, rest[1]));
+      if (rest[0] === 'board' && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now() }));
+      if (rest[0] === 'economics' && rest.length === 1) return send(res, 200, buildEconomics(dir));
+      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now()) });
       if (rest[0] === 'runs' && rest[2] === 'artifact') {
         const run = loadRun(dir, rest[1]);
         const file = confined(runDir(dir, run.id), url.searchParams.get('path'));

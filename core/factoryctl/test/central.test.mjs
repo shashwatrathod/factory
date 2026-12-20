@@ -8,6 +8,8 @@ import { addProject, registryResolver, registryFile, projectId } from '../lib/pr
 import { requestGate, readGate } from '../lib/run.mjs';
 import { ledgerPath } from '../lib/ledger.mjs';
 import { setup, tmp, addRun, runPath } from './cost-fixtures.mjs';
+import { costPath, patchRun } from './cost-fixtures.mjs';
+import { cacheKeys } from '../lib/board.mjs';
 
 const TOKEN = 'test-token';
 
@@ -349,4 +351,195 @@ test('board B-44 allow_resume gating and cwd', async (t) => {
   }
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(fs.existsSync(falseProject[0].marker), false);
+});
+
+// ---- slice 2: board and economics routes in central mode ----------------------------------------
+
+const writeSummary = (root, id, over = {}) => {
+  fs.mkdirSync(costPath(root, id, ''), { recursive: true });
+  fs.writeFileSync(costPath(root, id, 'summary.json'), JSON.stringify({ version: 1, usd: 0.5, coverage: 'full', as_of: '2026-11-03', generated: 'g', messages: 4, unpriced: [], tokens: ZERO, models: [], by_stage: {}, by_agent: {}, by_model: {}, ...over }));
+};
+
+test('board B-41 board and economics routes under /api/p', async (t) => {
+  useHome(t);
+  const a = proj(t);
+  const b = proj(t);
+  for (const [p, run] of [[a, 'run-a'], [b, 'run-b']]) {
+    addRun(p.root, { id: run, task: `task of ${run}` });
+    withGates(p.root, run);
+    requestGate(p.root, { id: run }, 'spec');
+    writeLedger(p.root, [row(`old-${run}`, 1, YESTERDAY)]);
+  }
+  const now = () => NOW;
+  const central = await boot(t, null, { central: true, now });
+  const onA = await boot(t, a.root, { now });
+  const onB = await boot(t, b.root, { now });
+
+  for (const [p, run, solo] of [[a, 'run-a', onA], [b, 'run-b', onB]]) {
+    for (const route of ['board', 'economics', `runs/${run}`]) {
+      const via = await raw(central, 'GET', `/api/p/${p.id}/${route}`);
+      const old = await raw(solo, 'GET', `/api/${route}`);
+      assert.equal(via.status, 200, route);
+      assert.deepEqual([via.status, via.body], [old.status, old.body], route);
+      const alias = await raw(solo, 'GET', `/api/p/${p.id}/${route}`);
+      assert.deepEqual([alias.status, alias.body], [old.status, old.body], `alias ${route}`);
+    }
+    assert.deepEqual((await raw(central, 'GET', `/api/p/${p.id}/board`)).body.cards.map((c) => c.id), [run]);
+  }
+  assert.deepEqual((await raw(onA, 'GET', `/api/p/${b.id}/board`)).body, { error: 'not found' });
+  assert.deepEqual((await raw(onA, 'GET', `/api/p/${b.id}/economics`)).body, { error: 'not found' });
+  for (const p of ['/api/board', '/api/economics']) assert.deepEqual([(await raw(central, 'GET', p)).status, (await raw(central, 'GET', p)).body], [404, { error: 'not found' }], p);
+  assert.equal((await raw(central, 'GET', `/api/p/${a.id}/projects/economics`)).status, 404);
+  assert.equal((await raw(central, 'GET', `/api/p/${a.id}/board`, { token: null })).status, 401);
+  assert.deepEqual((await raw(central, 'GET', `/api/p/${a.id}/runs/run-b`)).body, { error: 'run not found: run-b' });
+
+  // The comment rule holds under the prefix, and nothing is written for a refused decision.
+  const blank = await raw(central, 'POST', `/api/p/${a.id}/gates/run-a/spec`, { body: '{"decision":"reject","comment":"  "}' });
+  assert.deepEqual([blank.status, blank.body], [400, { error: 'comment required' }]);
+  assert.equal(readGate(a.root, 'run-a', 'spec').status, 'pending');
+  const ok = await raw(central, 'POST', `/api/p/${a.id}/gates/run-a/spec`, { body: '{"decision":"reject","comment":"fix X"}' });
+  assert.deepEqual([ok.status, ok.body.gate.status, ok.body.gate.comment], [200, 'rejected', 'fix X']);
+  assert.equal(readGate(b.root, 'run-b', 'spec').status, 'pending');
+});
+
+test('board B-42 /api/projects/economics project column', async (t) => {
+  useHome(t);
+  const T = (d) => `2026-11-0${d}T10:00:00.000Z`;
+  const a = proj(t);
+  writeLedger(a.root, [row('a1', 1, T(1)), { ...row('a2', 3, T(2)), coverage: 'partial' }]);
+  const b = proj(t);
+  writeLedger(b.root, [row('b1', 2, T(3))]);
+  addRun(b.root, { id: 'live', created: T(4), status: 'running' });
+  writeSummary(b.root, 'live', { usd: 0.5, messages: 4, tokens: { input: 10, output: 1, cache_read: 30, cache_write_5m: 0, cache_write_1h: 0 } });
+  const c = proj(t);
+  fs.rmSync(c.root, { recursive: true });
+  const d = proj(t);
+  fs.mkdirSync(runPath(d.root, 'bad'), { recursive: true });
+  fs.writeFileSync(runPath(d.root, 'bad', 'run.json'), '{ nope');
+
+  const port = await boot(t, null, { central: true, now: () => NOW });
+  const before = [a, b, d].map((p) => walkFiles(p.root));
+  const res = await raw(port, 'GET', '/api/projects/economics');
+  assert.equal(res.status, 200);
+  const e = res.body;
+  assert.deepEqual(Object.keys(e).sort(), ['as_of', 'cache_hit_rate', 'label', 'median', 'projects', 'runs', 'totals']);
+  assert.equal(e.label, `Estimate from API list prices as of ${e.as_of}`);
+  assert.deepEqual(e.runs.map((r) => [r.run, r.project, r.project_name]), [
+    ['live', b.id, path.basename(b.root)], ['b1', b.id, path.basename(b.root)], ['a2', a.id, path.basename(a.root)], ['a1', a.id, path.basename(a.root)],
+  ]);
+  assert.ok('usd' in e.runs[0] && 'task' in e.runs[0] && 'created' in e.runs[0], 'rows keep the reportData fields');
+  assert.equal(e.totals.runs, 4);
+  assert.equal(e.totals.usd, 6.5);
+  assert.deepEqual([e.totals.tokens.input, e.totals.tokens.cache_read], [13, 30]);
+  assert.equal(e.cache_hit_rate, 30 / 43);
+  assert.deepEqual(e.median, { usd: 1, messages: 1, over: 3, excluded: 1 });
+  assert.deepEqual(e.projects.map((p) => [p.id, p.name, p.available, typeof p.error, p.as_of === e.as_of]), [
+    [a.id, path.basename(a.root), true, 'object', true], [b.id, path.basename(b.root), true, 'object', true],
+    [c.id, path.basename(c.root), false, 'object', false], [d.id, path.basename(d.root), true, 'string', false],
+  ]);
+  for (const p of e.projects) assert.deepEqual(Object.keys(p).sort(), ['as_of', 'available', 'error', 'id', 'name'], p.id);
+  assert.deepEqual([e.projects[0].error, e.projects[2].error, e.projects[2].as_of, e.projects[3].as_of], [null, null, null, null]);
+  assert.ok(!e.projects[3].error.includes(d.root), 'an error text carries no path');
+  assert.ok(!JSON.stringify(e).includes(a.root), 'no path is returned');
+  assert.deepEqual([a, b, d].map((p) => walkFiles(p.root)), before, 'the call writes nothing');
+  assert.deepEqual((await raw(port, 'GET', '/api/projects/economics', { token: null })).body, { error: 'missing or wrong token' });
+  assert.equal((await raw(port, 'GET', '/api/projects/economics', { token: null })).status, 401);
+  assert.equal((await raw(port, 'POST', '/api/projects/economics', { body: '{}' })).status, 404);
+  // The per-project route keeps the 500 on a corrupt run.
+  assert.equal((await raw(port, 'GET', `/api/p/${d.id}/economics`)).status, 500);
+  assert.equal((await raw(port, 'GET', `/api/p/${a.id}/economics`)).status, 200);
+
+  const solo = await boot(t, a.root, { now: () => NOW });
+  const one = await raw(solo, 'GET', '/api/projects/economics');
+  assert.equal(one.status, 200);
+  assert.deepEqual(Object.keys(one.body).sort(), Object.keys(e).sort());
+  assert.deepEqual(one.body.runs.map((r) => r.run), ['a2', 'a1']);
+  assert.deepEqual(one.body.projects.map((p) => p.id), [projectId(a.root)]);
+  assert.equal(one.body.totals.usd, 4);
+  assert.equal((await raw(solo, 'GET', '/api/projects/economics', { token: null })).status, 401);
+});
+
+test('board B-43 project A never reads project B', async (t) => {
+  useHome(t);
+  const a = proj(t);
+  const b = proj(t);
+  addRun(a.root, { id: 'run-a', status: 'running', task: 'task of a' });
+  addRun(a.root, { id: 'shared', status: 'running', task: 'shared in A' });
+  addRun(b.root, { id: 'run-b', status: 'done', task: 'task of b' });
+  addRun(b.root, { id: 'shared', status: 'done', task: 'shared in B' });
+  writeSummary(a.root, 'run-a', { usd: 0.3 });
+  writeSummary(b.root, 'shared', { usd: 0.9 });
+  for (const p of [a, b]) {
+    fs.mkdirSync(runPath(p.root, 'shared', 'spec'), { recursive: true });
+    fs.writeFileSync(runPath(p.root, 'shared', 'spec', 'SPEC.md'), '# spec\n');
+    withGates(p.root, 'shared');
+    requestGate(p.root, { id: 'shared' }, 'spec');
+  }
+  for (const [p, id] of [[a, 'run-a'], [b, 'run-b']]) {
+    withGates(p.root, id);
+    fs.mkdirSync(runPath(p.root, id, 'spec'), { recursive: true });
+    fs.writeFileSync(runPath(p.root, id, 'spec', 'SPEC.md'), '# spec\n');
+  }
+  const port = await boot(t, null, { central: true, stampMs: 50 });
+
+  const touched = [];
+  let recording = false;
+  for (const name of ['readFileSync', 'readdirSync', 'statSync', 'existsSync', 'openSync', 'realpathSync']) {
+    const original = fs[name];
+    t.mock.method(fs, name, function (...args) {
+      if (recording) touched.push(String(args[0]));
+      return original.apply(this, args);
+    });
+  }
+  const hold = (p) => new Promise((resolve) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: p, headers: { 'x-factory-token': TOKEN } }, (res) => { res.resume(); setTimeout(() => { req.destroy(); resolve(res.statusCode); }, 200); });
+    req.on('error', () => {});
+    req.end();
+  });
+  const visit = async (me, other, ownRun, otherRun, decide) => {
+    touched.length = 0;
+    recording = true;
+    const out = {};
+    try {
+      const pre = `/api/p/${me.id}`;
+      out.board = await raw(port, 'GET', `${pre}/board`);
+      for (const r of ['runs', `runs/${ownRun}`, 'runs/shared', `runs/${ownRun}/artifact?path=spec/SPEC.md`, 'economics']) assert.equal((await raw(port, 'GET', `${pre}/${r}`)).status, 200, r);
+      out.foreign = await raw(port, 'GET', `${pre}/runs/${otherRun}`);
+      const far = encodeURIComponent(`../../../../..${other.root}/.factory/runs/${otherRun}/run.json`);
+      out.traversal = await raw(port, 'GET', `${pre}/runs/${ownRun}/artifact?path=${far}`);
+      out.post = await raw(port, 'POST', `${pre}/gates/shared/spec`, { body: JSON.stringify({ decision: decide, comment: 'because' }) });
+      if (decide === 'approve') assert.equal(await hold(`${pre}/events`), 200);
+    } finally {
+      recording = false;
+    }
+    assert.deepEqual(touched.filter((p) => p.startsWith(other.root)), [], `${me.id} touched ${other.id}`);
+    assert.ok(touched.some((p) => p.startsWith(me.root)), 'the recorder sees reads');
+    assert.equal(out.board.status, 200);
+    assert.deepEqual(out.foreign.body, { error: `run not found: ${otherRun}` });
+    assert.equal(out.foreign.status, 500);
+    assert.deepEqual([out.traversal.status, out.traversal.body], [404, { error: 'not found' }]);
+    assert.equal(out.post.status, 200);
+    return out.board.body;
+  };
+
+  const boardA = await visit(a, b, 'run-a', 'run-b', 'approve');
+  assert.deepEqual(boardA.cards.map((c) => c.id).sort(), ['run-a', 'shared']);
+  const boardB = await visit(b, a, 'run-b', 'run-a', 'reject');
+  assert.deepEqual(boardB.cards.map((c) => c.id).sort(), ['run-b', 'shared']);
+  assert.equal(readGate(a.root, 'shared', 'spec').status, 'approved');
+  assert.equal(readGate(b.root, 'shared', 'spec').status, 'rejected');
+
+  const pick = async (p, id) => (await raw(port, 'GET', `/api/p/${p.id}/board`)).body.cards.find((c) => c.id === id);
+  const view = async () => [await pick(a, 'shared'), await pick(b, 'shared')].map((c) => [c.title, c.status, c.cost?.usd ?? null]);
+  assert.deepEqual(await view(), [['shared in A', 'running', null], ['shared in B', 'done', 0.9]]);
+  patchRun(a.root, 'shared', { status: 'done', task: 'shared in A, finished' });
+  assert.deepEqual(await view(), [['shared in A, finished', 'done', null], ['shared in B', 'done', 0.9]]);
+  patchRun(b.root, 'shared', { status: 'running' });
+  writeSummary(a.root, 'shared', { usd: 0.1 });
+  assert.deepEqual(await view(), [['shared in A, finished', 'done', 0.1], ['shared in B', 'running', 0.9]]);
+  assert.deepEqual((await pick(a, 'run-a')).cost.usd, 0.3);
+  assert.equal(await pick(a, 'run-b'), undefined);
+
+  const keys = cacheKeys().filter((k) => k.endsWith('\0shared'));
+  assert.deepEqual(keys.map((k) => k.split('\0')[0]).sort(), [a.root, b.root].sort(), 'one entry per project, each keyed on its root');
 });
