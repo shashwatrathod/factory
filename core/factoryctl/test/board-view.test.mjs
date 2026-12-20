@@ -127,6 +127,19 @@ test('board B-22 renderBoard content', () => {
   assert.equal(duration(9000), '9s');
 });
 
+test('board B-22 an unknown cost is not shown as zero', () => {
+  const ctx = { apiBase: '/api', token: 't' };
+  const one = (cost, cost_refresh = null) => renderBoard(board({ cards: [card({ cost, cost_refresh })] }), ctx);
+  const unknown = one({ usd: null, coverage: 'partial', as_of: 'x', generated: NOW, estimate: true }, { state: 'failed', at: NOW, error: '<b>x</b>' });
+  assert.ok(!unknown.includes('$0.0000'), 'null usd is not $0.0000');
+  assert.match(unknown, /cost unknown · estimate<\/span>\s*<span class="mark">partial</);
+  assert.ok(unknown.includes('may be out of date'));
+  assert.ok(!unknown.includes('<b>x</b>'));
+  for (const usd of [undefined, 'n/a']) assert.ok(!one({ usd, coverage: 'full' }).includes('$0.0000'), String(usd));
+  assert.ok(one({ usd: 0, coverage: 'full' }).includes('$0.0000 · estimate'), 'a real zero stays $0.0000');
+  assert.ok(!one({ usd: 0, coverage: 'full' }).includes('cost unknown'));
+});
+
 test('board B-22 the page shell loads the module on apiBase', () => {
   const html = fs.readFileSync(path.join(DASH, 'board.html'), 'utf8');
   assert.ok(html.includes('<script src="board.js" type="module"></script>'));
@@ -401,5 +414,44 @@ test('board B-50 apiBase everywhere, stopped controller', async () => {
     if (!fs.existsSync(file)) continue;
     const literal = /(["'`])\/?api\//.exec(fs.readFileSync(file, 'utf8'));
     assert.equal(literal, null, `${name} has a literal starting with /api/ or api/`);
+  }
+});
+
+test('board B-50 a decision still in flight when the controller stops writes nothing', async () => {
+  for (const outcome of ['resolve', 'reject']) {
+    const c = clock();
+    let release;
+    const held = new Promise((r) => { release = r; });
+    const urls = [];
+    const fetchFn = async (url, init = {}) => {
+      urls.push(url);
+      if (init.method === 'POST') return held;
+      return new Response(JSON.stringify(board({ cards: [card()] })), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    class FakeSource { constructor() { this.listeners = {}; } addEventListener() {} close() {} }
+    const log = { error: [], painted: 0 };
+    const view = { board: () => { log.painted++; }, error: (m) => log.error.push(m), live() {}, closeDrawer() {} };
+    const drafts = { [draftKey(CENTRAL, 'r1', 'g')]: 'note' };
+    const ctl = createController({ apiBase: CENTRAL, token: 'tok', fetchFn, EventSourceCtor: FakeSource, view, drafts, now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
+    ctl.start();
+    await flush();
+    const [errors, painted, requests] = [log.error.length, log.painted, urls.length];
+
+    const pending = ctl.decide('r1', 'g', 'approve');
+    await flush();
+    assert.equal(urls.length, requests + 1, 'the POST is in flight');
+    ctl.stop();
+    held.catch(() => {});
+    release(outcome === 'resolve'
+      ? new Response('{"gate":{}}', { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response('{"error":"comment required"}', { status: 400, headers: { 'content-type': 'application/json' } }));
+    assert.equal(await pending, false, outcome);
+    await c.advance(5000);
+
+    assert.equal(log.error.length, errors, `${outcome}: nothing written to the banner`);
+    assert.equal(log.painted, painted, `${outcome}: nothing drawn`);
+    assert.equal(urls.length, requests + 1, `${outcome}: no refetch`);
+    assert.equal(c.timers.length, 0);
+    assert.deepEqual(Object.keys(drafts), [draftKey(CENTRAL, 'r1', 'g')], `${outcome}: the draft is left alone`);
   }
 });

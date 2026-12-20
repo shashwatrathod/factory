@@ -40,7 +40,9 @@ const heading = (c) => `${c.issue ? `#${esc(c.issue)} ` : ''}${esc(c.title)}`;
 function costHtml(cost, refresh) {
   if (!cost) return '';
   if (cost.error) return `<span class="mark bad">cost unavailable: ${esc(cost.error)}</span>`;
-  const out = [`<span class="cost">$${Number(cost.usd ?? 0).toFixed(4)} · estimate</span>`];
+  // null means unknown (no transcripts, or only unpriced models); a real 0 is still $0.0000.
+  const known = typeof cost.usd === 'number' && Number.isFinite(cost.usd);
+  const out = [`<span class="cost">${known ? `$${cost.usd.toFixed(4)}` : 'cost unknown'} · estimate</span>`];
   if (cost.coverage !== 'full') out.push('<span class="mark">partial</span>');
   if (refresh && ['timeout', 'failed'].includes(refresh.state)) out.push(`<span class="mark stale" title="${esc(refresh.error)}">may be out of date</span>`);
   return out.join(' ');
@@ -158,8 +160,9 @@ export function makeApi(token, fetchFn) {
 /**
  * Approve or Request changes. Request changes needs a comment, here and on the server. A failure goes to the
  * banner and keeps the draft; success clears the draft and asks for a refetch. True when the decision was sent.
+ * `stopped()` is checked again once the request returns: a stopped page's late answer touches nothing.
  */
-export async function decide({ apiBase, run, gate, decision, drafts, api, banner, refetch }) {
+export async function decide({ apiBase, run, gate, decision, drafts, api, banner, refetch, stopped = () => false }) {
   const key = draftKey(apiBase, run, gate);
   const comment = drafts[key] || '';
   if (decision === 'reject' && !comment.trim()) {
@@ -171,9 +174,10 @@ export async function decide({ apiBase, run, gate, decision, drafts, api, banner
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision, comment }),
     });
   } catch (e) {
-    banner(e.message);
+    if (!stopped()) banner(e.message);
     return false;
   }
+  if (stopped()) return false;
   delete drafts[key];
   banner('');
   refetch();
@@ -250,7 +254,7 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
       source.addEventListener('cost', (e) => { if (!stopped) refetch.cost(e.data); });
       source.onerror = () => { if (!stopped) view.live('disconnected'); };
     },
-    decide: async (run, gate, decision) => !stopped && decide({ apiBase, run, gate, decision, drafts, api, banner: (m) => view.error(m), refetch: refetch.poke }),
+    decide: async (run, gate, decision) => !stopped && decide({ apiBase, run, gate, decision, drafts, api, banner: (m) => view.error(m), refetch: refetch.poke, stopped: () => stopped }),
     openRun(id) { refetch.watch(id); refetch.poke(); },
     stop() {
       stopped = true;
