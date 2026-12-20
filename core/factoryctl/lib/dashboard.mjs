@@ -182,7 +182,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   // Open event streams, each with its scope: `single`, `all` (the All-projects page) or one project id.
   const clients = new Map();
   const classic = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
-  const modules = ['summary.js', 'board-model.js', 'economics-model.js'];
+  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'board.css'];
   const files = central ? modules : [...classic, ...modules];
   const missing = { error: 'not found' };
 

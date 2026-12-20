@@ -10171,7 +10171,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Map();
   const classic = ["index.html", "app.js", "markdown.js", "styles.css"];
-  const modules = ["summary.js", "board-model.js", "economics-model.js"];
+  const modules = ["summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "board.css"];
   const files = central ? modules : [...classic, ...modules];
   const missing = { error: "not found" };
   const send = (res, code, body, type = "application/json") => {
