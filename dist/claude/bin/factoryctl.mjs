@@ -10171,7 +10171,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Map();
   const classic = ["index.html", "app.js", "markdown.js", "styles.css"];
-  const modules = ["summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "board.css"];
+  const modules = ["summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "board.css", "nav.js", "projects.js"];
   const files = central ? modules : [...classic, ...modules];
   const missing = { error: "not found" };
   const send = (res, code, body, type = "application/json") => {
@@ -10279,7 +10279,7 @@ data: ${JSON.stringify(central ? { project: id, runs: out.runs } : { runs: out.r
       if (!parts) return send(res, 404, missing);
       if (central && parts[1] === "events" && parts[0] === "api" && parts.length === 2 && req.method === "GET") return open(req, res, "all");
       if (parts[0] !== "api") {
-        const name = parts[0] || (central ? "" : "board.html");
+        const name = parts[0] || "board.html";
         if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
         return send(res, 200, fs14.readFileSync(path14.join(assets, name)), TYPES[path14.extname(name)]);
       }

@@ -461,15 +461,15 @@ test('board B-29 root serves the board, classic unchanged', async (t) => {
   assert.match(skill, /index\.html/);
   assert.match(skill, /classic/i);
 
-  // Central mode: `/` stays 404 until the central page exists (slice 6).
+  // Central mode: `/` serves the board page (slice 6, B-47; it was 404 until the central page existed).
   const home = tmp(t, 'home-');
   const saved = process.env.FACTORY_HOME;
   process.env.FACTORY_HOME = home;
   t.after(() => { if (saved === undefined) delete process.env.FACTORY_HOME; else process.env.FACTORY_HOME = saved; });
   const central = await boot(t, null, 'tok', { central: true });
   const none = await fetch(`${central}/`);
-  assert.equal(none.status, 404);
-  assert.deepEqual(await none.json(), { error: 'not found' });
+  assert.equal(none.status, 200);
+  assert.equal(Buffer.compare(Buffer.from(await none.arrayBuffer()), board), 0);
 });
 
 test('board B-47 central mode serves every module board.js needs, and markdown.js is still 404', async (t) => {

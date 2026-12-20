@@ -4,6 +4,8 @@
 // DOM wiring starts only when `document` exists, so node tests can import this file.
 
 import { createDrawer } from './drawer.js';
+import { apiBaseFor, buildNav, loadProjects, parseHash, renderNav, viewOf } from './nav.js';
+import { buildOverview, loadBoards, renderOverview } from './projects.js';
 
 const SINGLE = '/api';
 const MIN_GAP_MS = 1000;
@@ -232,14 +234,15 @@ export function createRefetcher({ apiBase, fetchBoard, fetchRun, onError = () =>
 /**
  * One board page on one `apiBase`: fetches the board, listens to `<apiBase>/events`, posts decisions.
  * `view` is `{board(b), run(detail), error(msg), live(text), closeDrawer()}` (`run` is optional). After `stop()` it makes no request and draws nothing.
+ * `load(api)` replaces the board fetch (the All-projects view loads the project list and every board).
  */
-export function createController({ apiBase, token = '', fetchFn, EventSourceCtor, view, drafts, now, setTimeout: later, clearTimeout: cancel }) {
+export function createController({ apiBase, token = '', fetchFn, EventSourceCtor, view, drafts, now, setTimeout: later, clearTimeout: cancel, load }) {
   const api = makeApi(token, fetchFn);
   let [stopped, source] = [false, null];
   const refetch = createRefetcher({
     apiBase, now, setTimeout: later, clearTimeout: cancel,
     fetchBoard: async () => {
-      const board = await api(`${apiBase}/board`);
+      const board = await (load ? load(api) : api(`${apiBase}/board`));
       if (stopped) return;
       view.board(board);
       view.error('');
@@ -273,12 +276,21 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
 
 // ---- the page --------------------------------------------------------------------------------------
 
-/** Wires the DOM for one `apiBase`; returns a function that stops it. Slice 6 calls this again when the project changes. */
-function mount(apiBase) {
-  const $ = (id) => document.getElementById(id);
-  const token = new URLSearchParams(location.search).get('t') || '';
+const $ = (id) => document.getElementById(id);
+const tokenOf = () => new URLSearchParams(location.search).get('t') || '';
+
+/** Empties the page regions a view drew into, so the next view starts clean. */
+function clearPage() {
+  for (const id of ['head', 'banner', 'needs', 'cols']) $(id).innerHTML = '';
+  $('error').hidden = true;
+}
+
+/** Wires the DOM for one project's `apiBase`; returns a function that stops it and clears what it drew. */
+function mountProject(apiBase) {
+  const token = tokenOf();
   const drafts = (window.factoryDrafts ||= {});
   const regions = { head: $('head'), banner: $('banner'), needs: $('needs'), cols: $('cols') };
+  regions.cols.className = 'board';
   let [offset, ctl] = [0, null];
   const el = Object.assign(document.createElement('aside'), { id: 'drawer', className: 'drawer', hidden: true, tabIndex: -1 });
   el.setAttribute('aria-label', 'Run details');
@@ -335,7 +347,59 @@ function mount(apiBase) {
     regions.cols.removeEventListener('keydown', keys);
     ctl.stop();
     el.remove();
+    clearPage();
   };
 }
 
-if (typeof document !== 'undefined') mount(SINGLE);
+/** The All projects view: the project list and every project's board, redrawn on any project's change. */
+function mountAll(onPayload) {
+  const token = tokenOf();
+  const main = $('cols');
+  main.className = 'all';
+  $('head').innerHTML = '<h1>Factory <span>All projects</span></h1>';
+  const view = {
+    board({ payload, boards }) {
+      onPayload(payload);
+      main.innerHTML = renderOverview(buildOverview(payload.projects, boards, ms(payload.server_now) || Date.now()));
+    },
+    error(message) { $('error').textContent = message; $('error').hidden = !message; },
+    live(text) { $('live').textContent = text; },
+  };
+  const ctl = createController({
+    apiBase: apiBaseFor('central'), token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts: {}, now: Date.now,
+    setTimeout: (f, n) => setTimeout(f, n), clearTimeout: (t) => clearTimeout(t),
+    load: async (api) => {
+      const payload = await loadProjects(api);
+      return { payload, boards: await loadBoards(api, payload.projects, (id) => apiBaseFor('central', id)) };
+    },
+  });
+  ctl.start();
+  return () => { ctl.stop(); clearPage(); };
+}
+
+/** The page: draws the nav bar from the project list and keeps exactly one view mounted for the hash. */
+async function boot() {
+  const api = makeApi(tokenOf(), (url, init) => fetch(url, init));
+  let [payload, key, stop, drawn] = [null, null, null, ''];
+  const route = () => {
+    const model = buildNav(payload, parseHash(location.hash));
+    const html = renderNav(model);
+    if (html !== drawn) { $('nav').innerHTML = drawn = html; $('nav').hidden = !html; }
+    const next = viewOf(model);
+    if (next.key === key) return;
+    // A switch stops the old view first: its stream, timers, drawer and banner are gone before the new one starts.
+    stop?.();
+    [key, stop] = [next.key, next.all ? mountAll(setPayload) : mountProject(next.apiBase)];
+  };
+  const setPayload = (p) => { payload = p; route(); };
+  // If the list cannot be loaded the All view shows the error (single-project servers always answer).
+  try { payload = await loadProjects(api); } catch { payload = { mode: 'central', projects: [] }; }
+  route();
+  window.addEventListener('hashchange', route);
+  $('nav').addEventListener('change', (e) => {
+    if (e.target.matches?.('select.nav-select')) location.hash = e.target.value === 'all' ? '#all' : `#p=${e.target.value}`;
+  });
+  if (payload.mode !== 'single') setInterval(() => loadProjects(api).then(setPayload, () => {}), 15000);
+}
+
+if (typeof document !== 'undefined') boot();

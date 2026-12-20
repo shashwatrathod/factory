@@ -670,3 +670,80 @@ test('board B-45 central SSE changed:project for running, gate and PR projects, 
 
   for (const client of [c1, c2, s]) assert.ok(times(client, ': ping\n\n') >= 1, 'ping reaches every client');
 });
+
+// ---- slice 6: the central page ---------------------------------------------------------------------
+
+const DASH = new URL('../dashboard/', import.meta.url).pathname;
+const REPO = new URL('../../../', import.meta.url).pathname;
+const CLASSIC = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
+const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
+
+/** A static file as bytes, no token. */
+async function page(port, name) {
+  const res = await fetch(`http://127.0.0.1:${port}${name}`);
+  return { status: res.status, type: res.headers.get('content-type'), bytes: Buffer.from(await res.arrayBuffer()) };
+}
+
+test('board B-47 central serves board not classic, docs', async (t) => {
+  useHome(t);
+  const board = fs.readFileSync(path.join(DASH, 'board.html'));
+  const files = fs.readdirSync(DASH).filter((f) => /\.(html|js|css)$/.test(f));
+  assert.ok(files.includes('nav.js') && files.includes('projects.js'), 'the new modules exist');
+
+  const central = await boot(t, null, { central: true });
+  for (const url of ['/', '/board.html']) {
+    const res = await page(central, url);
+    assert.equal(res.status, 200, url);
+    assert.equal(res.type, 'text/html; charset=utf-8', url);
+    assert.equal(Buffer.compare(res.bytes, board), 0, `${url} is the board page`);
+    const html = res.bytes.toString();
+    assert.ok(html.includes('<script src="board.js" type="module"></script>'), url);
+    assert.ok(html.includes('<script src="nav.js" type="module"></script>'), url);
+    assert.ok(/id="nav"/.test(html), 'the page has a place for the nav bar');
+    assert.ok(!/classic view/i.test(html), 'no Classic view link');
+  }
+  for (const name of files.filter((f) => !CLASSIC.includes(f))) {
+    const res = await page(central, `/${name}`);
+    assert.equal(res.status, 200, name);
+    assert.equal(Buffer.compare(res.bytes, fs.readFileSync(path.join(DASH, name))), 0, name);
+  }
+  for (const name of ['nav.js', 'projects.js', 'board.js']) assert.ok((await page(central, `/${name}`)).status === 200, name);
+  for (const name of ['markdown.js', 'index.html', 'app.js', 'styles.css']) {
+    const res = await page(central, `/${name}`);
+    assert.equal(res.status, 404, name);
+    assert.deepEqual(JSON.parse(res.bytes), { error: 'not found' }, name);
+  }
+  assert.ok(!/classic view/i.test(fs.readFileSync(path.join(DASH, 'projects.js'), 'utf8')), 'the All view has no classic link');
+
+  // The single-project server is unchanged: board at `/`, classic files served.
+  const { root } = setup(t);
+  const single = await boot(t, root);
+  for (const url of ['/', '/board.html']) assert.equal(Buffer.compare((await page(single, url)).bytes, board), 0, url);
+  for (const name of CLASSIC) assert.equal((await page(single, `/${name}`)).status, 200, name);
+  assert.equal((await page(single, '/nav.js')).status, 200);
+  assert.equal((await page(single, '/projects.js')).status, 200);
+
+  // The docs.
+  const config = read('docs/CONFIG.md');
+  assert.match(config, /`dashboard --all` serves the board only/);
+  assert.match(config, /classic page is single-project only/);
+  for (const re of [/projects add/, /projects list/, /projects remove/, /~\/\.factory\/projects\.json/, /FACTORY_HOME/, /dashboard\.allow_resume/, /#p=<id>/, /#all/, /640 px/]) assert.match(config, re);
+  assert.match(config, /allow_resume[^\n]*`false` for `dashboard --all`/);
+  assert.match(read('docs/LIMITS.md'), /allow_resume/);
+  assert.match(read('docs/ARCHITECTURE.md'), /dashboard --all/);
+  assert.match(read('docs/ARCHITECTURE.md'), /nav\.js/);
+  assert.match(read('src/skills/dashboard/SKILL.md'), /--all/);
+  assert.match(read('src/skills/dashboard/SKILL.md'), /single-project only/);
+  assert.match(read('src/skills/init/SKILL.md'), /init-write[^\n]*registers/);
+  // The older docs patterns (B-68) are still there.
+  for (const re of [/pricing\.models\.<id>\.<kind>/, /per million tokens/, /cache_write_5m/, /field by field/, /doctor/]) assert.match(config, re);
+  for (const re of [/cost\//, /\.factory\/ledger\.jsonl/, /## Cost/, /incremental/, /per machine/]) assert.match(read('docs/ARCHITECTURE.md'), re);
+
+  // The dist trees carry the same files and skill text.
+  for (const target of ['claude', 'antigravity']) {
+    for (const name of files) assert.equal(Buffer.compare(fs.readFileSync(path.join(REPO, 'dist', target, 'dashboard', name)), fs.readFileSync(path.join(DASH, name))), 0, `dist/${target}/${name}`);
+    const skill = read(`dist/${target}/skills/${target === 'claude' ? '' : 'factory-'}dashboard/SKILL.md`);
+    assert.match(skill, /--all/);
+    assert.match(skill, /single-project only/);
+  }
+});

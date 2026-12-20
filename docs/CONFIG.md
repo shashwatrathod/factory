@@ -29,6 +29,24 @@ repositories in `~/.factory/projects.json` (set `FACTORY_HOME` to use another di
 repository it runs in. `factoryctl dashboard --all [--port <n>]` serves every listed repository. The file
 holds absolute local paths, and one token reaches the runs of every listed repository.
 
+### The central page
+
+`dashboard --all` serves the board only: `/` and `/board.html` are the board, and `index.html`, `app.js`,
+`markdown.js` and `styles.css` answer 404 there. The classic page is single-project only: it exists at
+`/index.html` under `factoryctl dashboard`, and the board there links to it with "Classic view".
+
+- A bar at the top lists All projects and one tab per registered repository, with its running and needs-you counts. The
+  chosen view is in the address: `#p=<id>` is one project, no hash or `#all` is All projects (also when only one
+  repository is registered). A bookmark or a shared link keeps the view. An id that is not registered shows All projects
+  with "Project not found".
+- A repository whose folder is gone stays in the list as unavailable and cannot be selected until you remove it.
+- At 640 px and below the tabs become a select with the same entries.
+- All projects shows what needs you in every project, the running agents, and today's cost per project (the server's
+  local day, an estimate). Approve and Request changes are in a project's own view, not here.
+- A decision made in a project's view is written to that project. It starts `dashboard.resume_command` only when that
+  repository's config has `dashboard.allow_resume: true`, which is the default under `factoryctl dashboard` and not under `dashboard --all`.
+- In a project's view, the drawer shows documents as plain text when `markdown.js` is not served (central mode).
+
 ## Prices
 
 `factoryctl cost` and `factoryctl report` price Claude Code transcripts with a built-in table
