@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -424,4 +425,49 @@ test('board B-16 blank reject is 400', async (t) => {
   const cli = spawnSync(process.execPath, [BIN, 'gate', 'decide', 'arch2', 'reject', '--run', 'g'], { cwd: root, encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(readGate(root, 'g', 'arch2').status, 'rejected');
+});
+
+// ---- slice 5: `/` serves the board ---------------------------------------------------------------------
+
+test('board B-29 root serves the board, classic unchanged', async (t) => {
+  const { root } = setup(t);
+  const base = await boot(t, root, 'tok');
+  const board = fs.readFileSync(path.join(DASH, 'board.html'));
+  const classic = fs.readFileSync(path.join(DASH, 'index.html'));
+  const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+  for (const url of ['/', '/?t=tok', '/board.html']) {
+    const res = await fetch(`${base}${url}`);
+    assert.equal(res.status, 200, url);
+    assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8', url);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    assert.equal(Buffer.compare(bytes, board), 0, `${url} is the board page`);
+    assert.ok(bytes.toString().includes('<script src="board.js" type="module"></script>'), url);
+  }
+  const res = await fetch(`${base}/index.html`);
+  assert.equal(res.status, 200);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(sha(bytes), 'a863f0c65d63ac4bd710c327e8d19d08f5a0fd8c80faad6b11a9dfe949a15b4f', 'the classic bytes are the ones B-65 pins');
+
+  // The board links to the classic page (from the header it draws), and both dist trees match the source.
+  assert.ok(fs.readFileSync(path.join(DASH, 'board.js'), 'utf8').includes('index.html?t='));
+  assert.ok(fs.existsSync(path.join(DASH, 'drawer.js')));
+  for (const target of ['claude', 'antigravity']) {
+    for (const name of ['board.html', 'board.js', 'drawer.js', 'board.css', 'index.html']) {
+      assert.equal(Buffer.compare(fs.readFileSync(path.join(DIST, target, 'dashboard', name)), fs.readFileSync(path.join(DASH, name))), 0, `dist/${target}/${name}`);
+    }
+  }
+  const skill = fs.readFileSync(fileURLToPath(new URL('../../../src/skills/dashboard/SKILL.md', import.meta.url)), 'utf8');
+  assert.match(skill, /index\.html/);
+  assert.match(skill, /classic/i);
+
+  // Central mode: `/` stays 404 until the central page exists (slice 6).
+  const home = tmp(t, 'home-');
+  const saved = process.env.FACTORY_HOME;
+  process.env.FACTORY_HOME = home;
+  t.after(() => { if (saved === undefined) delete process.env.FACTORY_HOME; else process.env.FACTORY_HOME = saved; });
+  const central = await boot(t, null, 'tok', { central: true });
+  const none = await fetch(`${central}/`);
+  assert.equal(none.status, 404);
+  assert.deepEqual(await none.json(), { error: 'not found' });
 });

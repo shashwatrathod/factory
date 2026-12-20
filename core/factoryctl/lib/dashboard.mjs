@@ -182,7 +182,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   // Open event streams, each with its scope: `single`, `all` (the All-projects page) or one project id.
   const clients = new Map();
   const classic = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
-  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'board.css'];
+  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'board.css'];
   const files = central ? modules : [...classic, ...modules];
   const missing = { error: 'not found' };
 
@@ -296,7 +296,8 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       if (!parts) return send(res, 404, missing);
       if (central && parts[1] === 'events' && parts[0] === 'api' && parts.length === 2 && req.method === 'GET') return open(req, res, 'all');
       if (parts[0] !== 'api') {
-        const name = parts[0] || 'index.html';
+        // `/` is the board in single-project mode (the classic page is at /index.html); central mode has no page at `/` yet.
+        const name = parts[0] || (central ? '' : 'board.html');
         if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
         return send(res, 200, fs.readFileSync(path.join(assets, name)), TYPES[path.extname(name)]);
       }

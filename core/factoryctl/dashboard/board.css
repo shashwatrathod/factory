@@ -61,6 +61,36 @@ button.pri { background: var(--accent); border-color: var(--accent); color: var(
 .mark { color: var(--wait); font-size: 11px; }
 .mark.bad { color: var(--bad); }
 
+/* drawer */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; width: min(620px, 100%); overflow-y: auto; padding: 10px 14px 24px; background: var(--card); border-left: 1px solid var(--line); box-shadow: -6px 0 18px rgba(0, 0, 0, .18); }
+.drawer[hidden] { display: none; }
+.card[data-run] { cursor: pointer; }
+.d-head { display: flex; gap: 8px; align-items: center; }
+.d-head .title { flex: 1; overflow-wrap: anywhere; }
+.d-head .close { font-size: 16px; line-height: 1; padding: 2px 8px; }
+.meta { margin: 4px 0; color: var(--muted); overflow-wrap: anywhere; }
+.drawer .banner { margin: 6px 0; }
+.drawer .need { max-width: none; margin: 6px 0; background: var(--warn-bg); }
+.tabs { margin: 8px 0; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.tab.on { border-color: var(--accent); color: var(--accent); }
+.wrap { flex-wrap: wrap; }
+.d-body { overflow-wrap: anywhere; }
+.d-body table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 6px 0; }
+.d-body th, .d-body td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+.d-body th { background: var(--col); }
+.scroll { overflow-x: auto; }
+.chip.run { color: var(--run); }
+.est { color: var(--wait); font-size: 12px; }
+.mono { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+pre, .log { background: var(--col); padding: 6px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; margin: 4px 0; }
+.panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin-top: 8px; }
+.doc { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; min-width: 0; }
+.md h3, .md h4, .md h5 { margin: 10px 0 4px; }
+.md p, .md li { margin: 4px 0; }
+.events { margin: 6px 0; padding-left: 0; list-style: none; }
+.events li { margin: 2px 0; }
+.problems { padding-left: 16px; }
+
 /* narrow screens: one column of columns, empty ones kept as headers */
 @media (max-width: 640px) {
   .board { grid-template-columns: minmax(0, 1fr); padding: 0 10px 20px; }
@@ -68,4 +98,5 @@ button.pri { background: var(--accent); border-color: var(--accent); color: var(
   .banner, .needs { margin-left: 10px; margin-right: 10px; }
   .top { padding: 8px 10px; }
   .need { flex-basis: 100%; max-width: none; }
+  .drawer { width: 100%; padding: 8px 10px 20px; }
 }

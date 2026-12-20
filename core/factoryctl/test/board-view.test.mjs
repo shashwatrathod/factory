@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderBoard, renderNeeds, paint, decide, shouldHoldRender, createRefetcher, createController, draftKey, duration } from '../dashboard/board.js';
+import { renderDrawer, pickDocs, createDrawer, loadTexts, newUi } from '../dashboard/drawer.js';
 
 const DASH = fileURLToPath(new URL('../dashboard', import.meta.url));
 const NOW = '2026-12-15T12:00:00.000Z';
@@ -454,4 +455,234 @@ test('board B-50 a decision still in flight when the controller stops writes not
     assert.equal(c.timers.length, 0);
     assert.deepEqual(Object.keys(drafts), [draftKey(CENTRAL, 'r1', 'g')], `${outcome}: the draft is left alone`);
   }
+});
+
+// ---- slice 5: the drawer and the Documents tab ----------------------------------------------------------
+
+const BAD = '<img src=x onerror=alert(1)>"><script>\'&';
+const SHOWN = '&lt;img src=x onerror=alert(1)&gt;&quot;&gt;&lt;script&gt;&#39;&amp;';
+const agent = (over = {}) => ({
+  agent_id: 'a1', agent: 'factory-implementer', role: 'implementer', stage: 'implement', slice: 1, round: 1, state: 'running',
+  started: '2026-12-15T11:00:00.000Z', ended: null, last_seen: '2026-12-15T11:59:00.000Z', ms: 125000, status: 'Edit lib/x.mjs', usd: 0.5, model_seen: 'claude-sonnet-5-5', ...over,
+});
+const econ = (over = {}) => ({
+  by_stage: { triage: 0.09, implement: 0, architect: null }, by_model: { 'claude-sonnet-5-5': { usd: 1.5, tokens: { input: 1000, output: 500, cache_read: 2000000, cache_write_5m: 0, cache_write_1h: 0 } }, 'claude-x': { usd: null, tokens: {} } },
+  working_ms: 31 * 60000, waiting_ms: 4 * 60000, waits: [], cache_hit_rate: 0.88, coverage: 'partial', as_of: '2026-11-03', label: 'Estimate from API list prices as of 2026-11-03', ...over,
+});
+const detail = (over = {}, parts = {}) => ({
+  id: 'r1', task: 'Fix it', status: 'running', branch: 'factory/r1', slice: 1, slices: 1, stages: [], gates: [], verdicts: [], history: [], events: [], artifacts: [], cost: null,
+  board: { card: card(), rounds: [set(1)], agents: [agent()], economics: econ(), ...parts }, ...over,
+});
+const TAG = /^<\/?[a-z0-9]+(?: [\w:-]+(?:="[^"]*")?)*\s*\/?>$/;
+const wellFormed = (html) => { for (const tag of html.match(/<[^>]*>/g)) assert.match(tag, TAG, tag); };
+const fakeEl = () => ({ innerHTML: '', scrollTop: 0, hidden: true, focus() {} });
+const jsonRes = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('board B-27 drawer tabs, live re-render, escaping', async () => {
+  const cols = columns();
+  const now = Date.parse(NOW);
+  const d = detail({
+    gates: [{ name: 'spec', status: 'approved', by: 'alice', comment: 'ok', requested: '2026-12-15T10:00:00.000Z', decided: '2026-12-15T10:05:00.000Z', artifact: 'spec/SPEC.md' }],
+    verdicts: [{ ts: '2026-12-15T10:30:00.000Z', stage: 'verify', status: 'RED', line: 'GATE full RED test failed' }],
+    history: [{ ts: '2026-12-15T10:31:00.000Z', type: 'verdict', stage: 'verify', data: { verdict: 'REJECT', findings: '- B-04 has no test', slice: 1 } }],
+    revert_check: { result: 'ok', detail: 'passes' },
+  }, {
+    card: card({ title: 'Fix it', issue: 7 }),
+    rounds: [set(1, { result: 'PASS', raw: 'GREEN' }, { result: 'REJECT', raw: 'REJECT' }), set(2)],
+    agents: [
+      agent(),
+      agent({ agent_id: 'a2', role: 'proposer', agent: 'factory-proposer', stage: 'architect', state: 'stale', last_seen: '2026-12-15T11:46:00.000Z', model_seen: 'claude-sonnet-5-5', usd: null, status: null, ms: 0 }),
+      agent({ agent_id: 'a3', state: 'done', model_seen: 'claude-haiku-5-5', usd: 0, ended: NOW, ms: 5000 }),
+    ],
+  });
+
+  const ui = newUi({ columns: cols, now });
+  const html = renderDrawer(d, ui);
+  wellFormed(html);
+
+  // Five tabs, in order.
+  const at = ['agents', 'documents', 'gates', 'cost', 'log'].map((t) => html.indexOf(`data-tab="${t}"`));
+  assert.ok(at.every((n) => n > 0) && [...at].sort((a, b) => a - b).join() === at.join(), `tab order ${at}`);
+  for (const label of ['Agents', 'Documents', 'Gates', 'Cost', 'Log']) assert.ok(html.includes(`>${label}</button>`), label);
+  assert.ok(html.includes('#7') && html.includes('Fix it'));
+
+  // Agents: role, state chip, status, duration, usd, model seen and the flag.
+  assert.ok(html.includes('implementer') && html.includes('proposer'));
+  assert.ok(html.includes('Edit lib/x.mjs') && html.includes('2m 05s') && html.includes('$0.5000'));
+  assert.ok(html.includes('no signal for 14 min'), 'stale chip');
+  const row = (id) => new RegExp(`<tr data-agent="${id}">[^]*?</tr>`).exec(html)[0];
+  assert.ok(!row('a1').includes('differs from configured'), 'the configured model is not flagged');
+  assert.ok(row('a2').includes('differs from configured (opus)'), 'sonnet seen on an opus stage');
+  assert.ok(row('a3').includes('claude-haiku-5-5') && row('a3').includes('differs from configured (sonnet)'));
+  assert.ok(row('a2').includes('unknown') && !row('a2').includes('$0.0000'), 'a null usd is unknown');
+  assert.ok(row('a3').includes('$0.0000'), 'a real zero stays');
+
+  // Gates tab.
+  const gates = renderDrawer(d, { ...ui, tab: 'gates' });
+  for (const t of ['GATE full RED test failed', 'verify: REJECT', 'B-04 has no test', 'Approval "spec": approved by alice', 'REVERT_CHECK: ok', 'gate PASS', 'verifier REJECT', 'critic pending', 'round 2']) assert.ok(gates.includes(t), t);
+
+  // Cost tab: by stage and by model from board.economics, always an estimate with coverage.
+  const cost = renderDrawer(d, { ...ui, tab: 'cost' });
+  wellFormed(cost);
+  assert.ok(/estimate/i.test(cost) && cost.includes('coverage') && cost.includes('partial'));
+  assert.ok(cost.includes('Estimate from API list prices as of 2026-11-03'));
+  for (const t of ['triage', '$0.0900', 'implement', 'architect', 'claude-sonnet-5-5', '$1.5000', 'claude-x', '31m 00s', '4m 00s', '88%']) assert.ok(cost.includes(t), t);
+  assert.match(cost, /architect<\/td>\s*<td>unknown</);
+  assert.match(cost, /implement<\/td>\s*<td>\$0\.0000</);
+  assert.match(cost, /claude-x<\/td>\s*<td>unknown</);
+  const none = renderDrawer(detail({}, { economics: econ({ by_stage: {}, by_model: {}, coverage: null, label: null, cache_hit_rate: null }) }), { ...ui, tab: 'cost' });
+  assert.ok(/estimate/i.test(none) && !none.includes('$0.0000') && none.includes('n/a'));
+
+  // Log tab: newest 150 first, and the logs/*.log choices.
+  const events = Array.from({ length: 200 }, (_, i) => ({ ts: `2026-12-15T11:${String(i % 60).padStart(2, '0')}:00.000Z`, type: 'ev', stage: 'implement', agent: `e-${i}`, data: { tool: 'Edit' } }));
+  const lg = detail({ events, artifacts: ['logs/run.log', 'logs/other.txt', 'arch/ARCHITECTURE.md'] });
+  const log = renderDrawer(lg, { ...ui, tab: 'log' });
+  assert.ok(log.includes('e-199') && log.includes('e-50') && !log.includes('e-49'), 'the newest 150');
+  assert.ok(log.indexOf('e-199') < log.indexOf('e-198'), 'newest first');
+  assert.ok(log.includes('data-log="logs/run.log"') && !log.includes('other.txt'));
+  const picked = renderDrawer(lg, { ...ui, tab: 'log', log: 'logs/run.log', logText: { file: 'logs/run.log', text: `line one\n${BAD}` } });
+  assert.ok(picked.includes('line one') && picked.includes(SHOWN));
+  wellFormed(picked);
+
+  // Hostile text is escaped everywhere it appears.
+  const evil = detail({
+    task: BAD, branch: BAD, id: BAD, events: [{ ts: NOW, type: BAD, stage: BAD, agent: BAD, data: { command: BAD } }],
+    gates: [{ name: BAD, status: 'approved', by: BAD, comment: BAD }], verdicts: [{ ts: NOW, stage: BAD, status: 'RED', line: BAD }],
+    history: [{ ts: NOW, type: 'verdict', stage: BAD, data: { verdict: BAD, findings: BAD } }],
+    cost: { summary: { problems: [BAD], coverage: 'partial' }, by_stage: {}, by_model: {}, coverage: 'partial' },
+    revert_check: { result: BAD, detail: BAD },
+  }, { card: card({ id: BAD, title: BAD, issue: BAD }), agents: [agent({ agent_id: BAD, role: BAD, stage: BAD, status: BAD, model_seen: BAD })], economics: econ({ by_stage: { [BAD]: 1 }, by_model: { [BAD]: { usd: 1, tokens: {} } }, label: BAD, coverage: BAD }) });
+  for (const tab of ['agents', 'documents', 'gates', 'cost', 'log']) {
+    const out = renderDrawer(evil, { ...newUi({ columns: cols, now }), tab });
+    assert.ok(!/<img/i.test(out) && !/<script/i.test(out), `${tab}: nothing raw`);
+    wellFormed(out);
+  }
+  assert.ok(renderDrawer(evil, { ...newUi({ columns: cols, now }), tab: 'cost' }).includes(SHOWN), 'cost problems and text appear escaped');
+  assert.ok(renderDrawer(evil, newUi({ columns: cols, now })).includes(SHOWN), 'agent status appears escaped');
+  assert.ok(renderDrawer(evil, { ...newUi({ columns: cols, now }), tab: 'log' }).includes(SHOWN), 'event text appears escaped');
+
+  // A gated run shows the same controls as the Needs-you strip, filled from the draft.
+  const gated = detail({ status: 'awaiting_human' }, { card: card({ status: 'awaiting_human', state: 'waiting', needs: { kind: 'gate', gate: 'spec', artifact: 'spec/SPEC.md' } }) });
+  const withDraft = renderDrawer(gated, { ...ui, drafts: { 'r1/spec': 'my <b>draft</b>' }, draftKey: (r, g) => `${r}/${g}` });
+  assert.equal((withDraft.match(/data-act="approve"/g) || []).length, 1);
+  assert.equal((withDraft.match(/data-act="reject"/g) || []).length, 1);
+  assert.match(withDraft, /data-run="r1" data-gate="spec"/);
+  assert.match(withDraft, /<textarea[^>]*data-key="r1\/spec"[^>]*>my &lt;b&gt;draft&lt;\/b&gt;<\/textarea>/);
+  assert.ok(!renderDrawer(d, ui).includes('data-act='), 'no controls without a gate');
+  const pr = renderDrawer(detail({}, { card: card({ needs: { kind: 'pr', url: 'javascript:alert(1)', command: 'git diff main...x' } }) }), ui);
+  assert.ok(!/href="javascript/i.test(pr) && pr.includes('git diff main...x'));
+
+  // A controller keeps the tab, document and scroll across a refetch and a re-render.
+  const el = fakeEl();
+  const urls = [];
+  const api = async (url) => { urls.push(url); return `# Doc\n${url}`; };
+  const dr = createDrawer({ apiBase: CENTRAL, api, el, drafts: {}, now: () => now });
+  const withDocs = detail({ artifacts: ['arch/ARCHITECTURE.md', 'spec/SPEC.md'] });
+  dr.setColumns(cols);
+  dr.open('r1');
+  assert.equal(el.hidden, false);
+  assert.ok(el.innerHTML.includes('Loading'), 'before the run arrives');
+  dr.show(withDocs);
+  assert.ok(el.innerHTML.includes('data-tab="agents"'));
+  dr.click({ tab: 'documents' });
+  dr.click({ files: JSON.stringify(['spec/SPEC.md']) });
+  await flush();
+  assert.deepEqual(urls, [`${CENTRAL}/runs/r1/artifact?path=arch%2FARCHITECTURE.md`, `${CENTRAL}/runs/r1/artifact?path=spec%2FSPEC.md`]);
+  el.scrollTop = 321;
+  dr.show(detail({ artifacts: ['arch/ARCHITECTURE.md', 'spec/SPEC.md'], status: 'done' }));
+  await flush();
+  assert.ok(el.innerHTML.includes('data-tab="documents"') && el.innerHTML.includes('aria-selected="true"'));
+  assert.match(el.innerHTML, /class="tab on"[^>]*data-files="\[&quot;spec\/SPEC\.md&quot;\]"/);
+  assert.equal(el.scrollTop, 321, 'scroll is kept');
+  assert.equal(await dr.show(detail({ id: 'other' })), undefined);
+  assert.ok(!el.innerHTML.includes('other'), 'a run that is not the open one is ignored');
+  dr.click({ close: '1' });
+  assert.equal(el.hidden, true);
+  assert.equal(el.innerHTML, '');
+});
+
+test('board B-27 a stopped drawer controller writes and requests nothing', async () => {
+  const el = fakeEl();
+  const urls = [];
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const api = async (url) => { urls.push(url); await held; return 'text'; };
+  const dr = createDrawer({ apiBase: CENTRAL, api, el, drafts: {} });
+  dr.open('r1');
+  dr.show(detail({ artifacts: ['arch/ARCHITECTURE.md'] }));
+  dr.click({ tab: 'documents' });
+  await flush();
+  assert.equal(urls.length, 1, 'the document request is in flight');
+  dr.stop();
+  const cleared = el.innerHTML;
+  release();
+  await flush();
+  assert.equal(el.innerHTML, cleared, 'the late answer wrote nothing');
+  assert.equal(el.hidden, true);
+  dr.open('r2');
+  dr.show(detail({ id: 'r2' }));
+  dr.click({ tab: 'gates' });
+  dr.note('late');
+  await flush();
+  assert.equal(el.innerHTML, cleared);
+  assert.equal(urls.length, 1);
+});
+
+test('board B-28 document picker rules', async () => {
+  const md = ['arch/ARCHITECTURE.md', 'arch/approach-1.md', 'arch/approach-2.md', 'arch/critique-1.md', 'arch/critique-2.md', 'spec/SPEC.md'];
+  const base = { id: 'r1', status: 'running', gates: [], artifacts: [...md, 'run.json', 'logs/x.log'] };
+
+  // The default is ARCHITECTURE.md, else the first .md; non-markdown files are not documents.
+  assert.deepEqual(pickDocs(base, {}).files, ['arch/ARCHITECTURE.md']);
+  assert.deepEqual(pickDocs({ ...base, artifacts: ['spec/SPEC.md', 'arch/z.md', 'x.json'] }, {}).files, ['spec/SPEC.md']);
+  assert.deepEqual(pickDocs({ ...base, artifacts: ['x.json'] }, {}).files, []);
+  assert.deepEqual(pickDocs(base, {}).list, md);
+
+  // The selection stays while its file exists, and falls back to the default when it does not.
+  assert.deepEqual(pickDocs(base, { files: ['spec/SPEC.md'] }).files, ['spec/SPEC.md']);
+  assert.deepEqual(pickDocs(base, { files: ['arch/approach-1.md', 'arch/approach-2.md'] }).files, ['arch/approach-1.md', 'arch/approach-2.md']);
+  assert.deepEqual(pickDocs({ ...base, artifacts: ['arch/ARCHITECTURE.md', 'a.md'] }, { files: ['spec/SPEC.md'] }).files, ['arch/ARCHITECTURE.md']);
+
+  // Compare buttons only with more than one of a kind.
+  assert.deepEqual(pickDocs(base, {}).compare, [
+    { label: 'compare approaches', files: ['arch/approach-1.md', 'arch/approach-2.md'] },
+    { label: 'compare critiques', files: ['arch/critique-1.md', 'arch/critique-2.md'] },
+  ]);
+  assert.deepEqual(pickDocs({ ...base, artifacts: ['arch/approach-1.md', 'arch/critique-1.md', 'arch/critique-2.md'] }, {}).compare.map((c) => c.label), ['compare critiques']);
+
+  // A newly pending gate's artifact is chosen once per run/gate/requested key.
+  const gated = { ...base, status: 'awaiting_human', gates: [{ name: 'spec', status: 'pending', artifact: 'spec/SPEC.md', requested: 't1' }] };
+  const first = pickDocs(gated, { files: ['arch/ARCHITECTURE.md'], gateSeen: null });
+  assert.deepEqual(first.files, ['spec/SPEC.md']);
+  assert.equal(first.gateSeen, 'r1/spec/t1');
+  const later = pickDocs(gated, { files: ['arch/approach-1.md'], gateSeen: first.gateSeen });
+  assert.deepEqual(later.files, ['arch/approach-1.md'], 'the operator picked another file, so it stays');
+  const again = pickDocs({ ...gated, gates: [{ ...gated.gates[0], requested: 't2' }] }, { files: ['arch/approach-1.md'], gateSeen: first.gateSeen });
+  assert.deepEqual(again.files, ['spec/SPEC.md']);
+  assert.equal(again.gateSeen, 'r1/spec/t2');
+  for (const g of [{ ...gated.gates[0], status: 'approved' }, { ...gated.gates[0], artifact: 'missing.md' }]) assert.deepEqual(pickDocs({ ...gated, gates: [g] }, { files: ['spec/SPEC.md'] }).gateSeen, null);
+  assert.deepEqual(pickDocs({ ...gated, status: 'running' }, { files: ['arch/approach-1.md'] }).files, ['arch/approach-1.md'], 'only an awaiting run');
+
+  // The text comes from <apiBase>/runs/:id/artifact?path=, a missing file is a message, and nothing throws.
+  for (const apiBase of [CENTRAL, '/api']) {
+    const urls = [];
+    const api = async (url) => {
+      urls.push(url);
+      if (url.includes('gone')) throw new Error('not found');
+      return '# Title\n\n- item <b>x</b> [ok](https://a.b/c) [no](http://a.b/c)';
+    };
+    const got = await loadTexts(api, apiBase, 'r 1', ['arch/ARCHITECTURE.md', 'gone.md']);
+    assert.deepEqual(urls.sort(), [`${apiBase}/runs/r%201/artifact?path=arch%2FARCHITECTURE.md`, `${apiBase}/runs/r%201/artifact?path=gone.md`].sort());
+    assert.deepEqual(got['gone.md'], { error: 'not found' });
+    assert.ok(got['arch/ARCHITECTURE.md'].text.startsWith('# Title'));
+  }
+  const ui = newUi({ files: ['arch/ARCHITECTURE.md', 'gone.md'], texts: { 'arch/ARCHITECTURE.md': { text: '# Title\n\n- item <b>x</b> [ok](https://a.b/c) [no](http://a.b/c)\n```\n<script>x</script>\n```' }, 'gone.md': { error: 'not found <b>' } } });
+  const html = renderDrawer(detail({ artifacts: ['arch/ARCHITECTURE.md', 'gone.md'] }), { ...ui, tab: 'documents' });
+  assert.ok(html.includes('<h3>Title</h3>') && html.includes('<li>item &lt;b&gt;x&lt;/b&gt;'), 'rendered by markdown.js');
+  assert.ok(html.includes('href="https://a.b/c"') && !html.includes('http://a.b/c'), 'only https links survive');
+  assert.ok(html.includes('not found &lt;b&gt;') && !html.includes('<b>'), 'a missing file shows a message');
+  assert.ok(!/<script/i.test(html));
+  assert.ok(renderDrawer(detail({ artifacts: md }), { ...newUi({ files: ['spec/SPEC.md'] }), tab: 'documents' }).includes('Loading'), 'a document not fetched yet');
+  assert.ok(renderDrawer(detail({ artifacts: [] }), { ...newUi(), tab: 'documents' }).includes('No documents yet'));
+  assert.ok(renderDrawer(detail({ artifacts: md }), { ...newUi(), tab: 'documents' }).includes('compare approaches'));
 });

@@ -3,6 +3,8 @@
 // central mode); nothing below hard-codes a project route. The `render*` functions return HTML strings and escape everything they insert.
 // DOM wiring starts only when `document` exists, so node tests can import this file.
 
+import { createDrawer } from './drawer.js';
+
 const SINGLE = '/api';
 const MIN_GAP_MS = 1000;
 const CHIPS = ['gate', 'verifier', 'critic'];
@@ -71,7 +73,7 @@ export function renderCard(c, now) {
     c.state === 'blocked' || c.state === 'failed' ? chip(c.state, 'rej') : '',
   ].join('');
   const line = c.status_line?.text ? `<div class="status"><span class="from">${esc(c.status_line.from)}</span>: ${esc(c.status_line.text)}</div>` : '';
-  return `<article class="card ${esc(c.state)}" data-run="${esc(c.id)}">
+  return `<article class="card ${esc(c.state)}" data-run="${esc(c.id)}" tabindex="0">
 <b class="title">${heading(c)}</b>
 <div class="row">${marks}</div>
 ${c.live?.text ? `<div class="live">${esc(c.live.text)}</div>` : ''}
@@ -229,7 +231,7 @@ export function createRefetcher({ apiBase, fetchBoard, fetchRun, onError = () =>
 
 /**
  * One board page on one `apiBase`: fetches the board, listens to `<apiBase>/events`, posts decisions.
- * `view` is `{board(b), error(msg), live(text), closeDrawer()}`. After `stop()` it makes no request and draws nothing.
+ * `view` is `{board(b), run(detail), error(msg), live(text), closeDrawer()}` (`run` is optional). After `stop()` it makes no request and draws nothing.
  */
 export function createController({ apiBase, token = '', fetchFn, EventSourceCtor, view, drafts, now, setTimeout: later, clearTimeout: cancel }) {
   const api = makeApi(token, fetchFn);
@@ -242,7 +244,10 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
       view.board(board);
       view.error('');
     },
-    fetchRun: (id) => api(`${apiBase}/runs/${encodeURIComponent(id)}`),
+    fetchRun: async (id) => {
+      const detail = await api(`${apiBase}/runs/${encodeURIComponent(id)}`);
+      if (!stopped) view.run?.(detail);
+    },
     onError: (e) => view.error(e.message),
   });
   return {
@@ -256,6 +261,7 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
     },
     decide: async (run, gate, decision) => !stopped && decide({ apiBase, run, gate, decision, drafts, api, banner: (m) => view.error(m), refetch: refetch.poke, stopped: () => stopped }),
     openRun(id) { refetch.watch(id); refetch.poke(); },
+    closeRun() { refetch.watch(null); },
     stop() {
       stopped = true;
       refetch.stop();
@@ -273,24 +279,49 @@ function mount(apiBase) {
   const token = new URLSearchParams(location.search).get('t') || '';
   const drafts = (window.factoryDrafts ||= {});
   const regions = { head: $('head'), banner: $('banner'), needs: $('needs'), cols: $('cols') };
-  let offset = 0;
+  let [offset, ctl] = [0, null];
+  const el = Object.assign(document.createElement('aside'), { id: 'drawer', className: 'drawer', hidden: true, tabIndex: -1 });
+  el.setAttribute('aria-label', 'Run details');
+  document.body.append(el);
+  const drawer = createDrawer({
+    apiBase, el, drafts, now: () => Date.now() + offset, onClose: () => ctl.closeRun(),
+    api: makeApi(token, (url, init) => fetch(url, init)), keyOf: (run, gate) => draftKey(apiBase, run, gate),
+    hold: () => shouldHoldRender(document.activeElement?.tagName),
+  });
   const view = {
     board(board) {
       offset = ms(board.server_now) - Date.now();
+      drawer.setColumns(board.columns);
       paint(board, { apiBase, token, drafts, now: ms(board.server_now) }, regions, document.activeElement?.tagName);
     },
-    error(message) { $('error').textContent = message; $('error').hidden = !message; },
+    run: (detail) => drawer.show(detail),
+    error(message) { $('error').textContent = message; $('error').hidden = !message; drawer.note(message); },
     live(text) { $('live').textContent = text; },
-    closeDrawer() {},
+    closeDrawer: () => drawer.stop(),
   };
-  const ctl = createController({ apiBase, token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts, now: Date.now, setTimeout: (f, n) => setTimeout(f, n), clearTimeout: (t) => clearTimeout(t) });
+  ctl = createController({ apiBase, token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts, now: Date.now, setTimeout: (f, n) => setTimeout(f, n), clearTimeout: (t) => clearTimeout(t) });
   const click = (e) => {
     const b = e.target.closest?.('button[data-act]');
     if (b) ctl.decide(b.dataset.run, b.dataset.gate, b.dataset.act);
   };
   const type = (e) => { if (e.target.dataset?.key) drafts[e.target.dataset.key] = e.target.value; };
+  const openCard = (e) => {
+    const card = e.target.closest?.('article.card[data-run]');
+    if (!card) return;
+    drawer.open(card.dataset.run);
+    ctl.openRun(card.dataset.run);
+  };
+  const keys = (e) => { if (e.key === 'Enter' && e.target.matches?.('article.card')) openCard(e); };
+  const tabs = (e) => {
+    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close]');
+    if (b) drawer.click(b.dataset);
+  };
+  const onEscape = (e) => { if (e.key === 'Escape') drawer.close(); };
   regions.needs.addEventListener('click', click);
   regions.needs.addEventListener('input', type);
+  regions.cols.addEventListener('click', openCard);
+  regions.cols.addEventListener('keydown', keys);
+  for (const [name, fn] of [['click', click], ['click', tabs], ['input', type], ['keydown', onEscape]]) el.addEventListener(name, fn);
   // Timers tick locally from the server's clock; only the data moves on a refetch.
   const tick = setInterval(() => {
     for (const el of document.querySelectorAll('[data-since]')) el.textContent = duration(Date.now() + offset - ms(el.dataset.since));
@@ -300,7 +331,10 @@ function mount(apiBase) {
     clearInterval(tick);
     regions.needs.removeEventListener('click', click);
     regions.needs.removeEventListener('input', type);
+    regions.cols.removeEventListener('click', openCard);
+    regions.cols.removeEventListener('keydown', keys);
     ctl.stop();
+    el.remove();
   };
 }
 
