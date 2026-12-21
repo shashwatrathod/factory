@@ -91,6 +91,21 @@ pre, .log { background: var(--col); padding: 6px; border-radius: 4px; white-spac
 .events li { margin: 2px 0; }
 .problems { padding-left: 16px; }
 
+/* agent detail and Economics */
+.agent h4 { margin: 12px 0 4px; }
+.agent pre.plain { max-height: 40vh; }
+.agent .files { margin: 2px 0 6px; padding-left: 16px; }
+.agent small { display: block; }
+.notice { border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--wait); border-radius: 6px; padding: 6px 10px; margin: 6px 0; overflow-wrap: anywhere; }
+tr[data-agent], tr.pick { cursor: pointer; }
+tr[data-agent]:hover td, tr.pick:hover td { background: var(--col); }
+tr.sel td { background: var(--col); font-weight: 600; }
+.econ { z-index: 11; width: min(820px, 100%); }
+.econ h3 { font-size: 13px; margin: 14px 0 4px; }
+.econ table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 6px 0; }
+.econ th, .econ td { border: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.econ th { background: var(--col); }
+
 /* project switcher: tabs on wide screens, a select on narrow ones */
 .nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 16px; background: var(--col); border-bottom: 1px solid var(--line); }
 .nav[hidden] { display: none; }

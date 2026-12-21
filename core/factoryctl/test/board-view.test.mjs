@@ -754,3 +754,179 @@ test('board B-28 the markdown renderer is loaded on demand, and a failed load gi
     assert.equal(asked, 1, 'attempted once');
   }
 });
+
+// ---- slice 7: agent detail and the Economics view ------------------------------------------------------------
+
+const adetail = (over = {}) => ({
+  agent_id: 'a1', agent: 'factory:factory-implementer', stage: 'implement', model_configured: 'sonnet', model_seen: 'claude-opus-5-5', state: 'stale',
+  started: '2026-12-15T11:00:00.000Z', ended: null, ms: 30 * 60000,
+  asked: { text: `asked ${BAD}`, truncated: true, source: 'transcript' },
+  did: { total: 350, items: Array.from({ length: 200 }, (_, i) => ({ ts: '2026-12-15T11:10:00.000Z', tool: i ? 'Read' : BAD, target: i ? `/r/f${i}.mjs` : BAD })) },
+  files: { edited: [`/r/${BAD}`], read: ['/r/a.mjs'] },
+  report: { text: `## Summary\n- ${BAD}`, truncated: false, source: 'transcript' },
+  tokens: { input: 12400, output: 9800, cache_read: 410000, cache_write_5m: 38000, cache_write_1h: 0 }, usd: 0.88,
+  by_model: { 'claude-opus-5-5': { messages: 4, usd: 0.88 } }, estimate: true, unavailable: ['transcript not found'], ...over,
+});
+
+test('board B-34 agent detail panel', async () => {
+  const { renderAgentDetail } = await import('../dashboard/drawer.js');
+  const now = Date.parse('2026-12-15T11:42:00.000Z'); // 12 minutes after the last signal (started + ms)
+  const html = renderAgentDetail(adetail(), { now });
+  for (const word of ['Asked', 'Did', 'Files', 'Report']) assert.ok(html.includes(`>${word}<`), word);
+  assert.ok(html.includes('showing 200 of 350'));
+  assert.match(html, /\$0\.8800[^<]*estimate|estimate[^<]*\$0\.8800/);
+  assert.ok(html.includes('12,400') || html.includes('12400'), 'tokens');
+  assert.ok(html.includes('differs from configured (sonnet)'));
+  assert.ok(html.includes('claude-opus-5-5'));
+  assert.ok(html.includes('no signal for 12 min'));
+  assert.match(html, /<[a-z]+ class="notice[^"]*"[^>]*>[^<]*transcript not found/);
+  assert.ok(html.includes(SHOWN), 'hostile text is shown as escaped text');
+  assert.ok(!/<img/i.test(html) && !/<script/i.test(html));
+  assert.ok(!html.includes('class="md"'), 'the report is not rendered as HTML');
+  wellFormed(html);
+
+  // Nothing flagged when the models agree or one is unknown; every reason is a notice; a missing cost is not $0.0000.
+  const plain = renderAgentDetail(adetail({ model_seen: 'claude-sonnet-5-5', state: 'done', unavailable: ['no cost data', 'transcript outside projects directory'], usd: null, tokens: null, asked: { text: null, source: null }, report: { text: null, source: null }, did: { total: 0, items: [] }, files: { edited: [], read: [] } }), { now });
+  assert.ok(!plain.includes('differs from configured'));
+  assert.ok(!plain.includes('no signal'));
+  assert.ok(plain.includes('no cost data') && plain.includes('transcript outside projects directory'));
+  assert.ok(!plain.includes('$0.0000'));
+  assert.ok(!plain.includes('showing'));
+  wellFormed(plain);
+
+  // Clicking an agent in the Agents tab asks `<apiBase>/runs/:id/agents/:agentId` and shows the panel; Back returns to the list.
+  const urls = [];
+  const el = fakeEl();
+  const dr = createDrawer({ apiBase: CENTRAL, api: async (u) => { urls.push(u); return u.endsWith('/agents/a1') ? adetail() : (() => { throw new Error('boom'); })(); }, el, drafts: {}, now: () => now });
+  dr.open('r1');
+  dr.show(detail());
+  assert.ok(el.innerHTML.includes('data-agent="a1"'));
+  dr.click({ agent: 'a1' });
+  await flush();
+  assert.deepEqual(urls, [`${CENTRAL}/runs/r1/agents/a1`]);
+  assert.ok(el.innerHTML.includes('showing 200 of 350') && el.innerHTML.includes('data-back'));
+  dr.show(detail());
+  assert.ok(el.innerHTML.includes('showing 200 of 350'), 'a refetch keeps the panel open');
+  assert.equal(urls.length, 1, 'and does not ask again');
+  dr.click({ back: '1' });
+  assert.ok(el.innerHTML.includes('data-agent="a1"') && !el.innerHTML.includes('showing 200'));
+  dr.click({ agent: 'a2' });
+  await flush();
+  assert.ok(el.innerHTML.includes('boom'), 'a failed request is shown as text');
+  dr.stop();
+  dr.click({ agent: 'a1' });
+  await flush();
+  assert.equal(urls.length, 2, 'a stopped drawer asks for nothing');
+});
+
+const row7 = (over = {}) => ({ run: 'r1', task: 'Fix it', status: 'done', settled: true, created: '2026-12-15T11:00:00.000Z', coverage: 'full', messages: 12, usd: 1.5, unpriced: [], as_of: '2026-11-03', ...over });
+const ledger = (over = {}) => ({
+  label: 'Estimate from API list prices as of 2026-11-03', as_of: '2026-11-03', totals: { runs: 3, usd: 2 }, cache_hit_rate: 0.41,
+  median: { usd: 1.5, messages: 12, over: 3, excluded: 2 },
+  runs: [row7(), row7({ run: 'r2', coverage: 'partial', usd: 0.5 }), row7({ run: 'r3', usd: null, coverage: 'none', messages: 0 }), row7({ run: 'r4', usd: 0 })], ...over,
+});
+
+test('board B-35 Economics view', async () => {
+  const { renderEconomics } = await import('../dashboard/economics.js');
+  const run = econ({ working_ms: 65 * 60000, waiting_ms: 4 * 60000, cache_hit_rate: 0.88 });
+  const html = renderEconomics(ledger(), run);
+  assert.ok(html.includes('Estimate from API list prices as of 2026-11-03'));
+  for (const h of ['Run', 'Task', 'Status', 'Created', 'Coverage', 'Messages', 'USD']) assert.ok(html.includes(`<th>${h}`), h);
+  assert.ok(!html.includes('<th>Project'));
+  assert.ok(html.includes('$1.5000') && html.includes('$0.5000') && html.includes('n/a'));
+  assert.equal(html.match(/\$0\.0000/g)?.length, 2, 'only the real zeros (run r4, stage implement) are $0.0000; the unknown costs are n/a');
+  assert.equal(html.match(/n\/a/g)?.length, 3, 'the unknown run, stage and model costs');
+  assert.match(html, /r2[\s\S]*?partial/);
+  assert.ok(html.includes('median $1.5000 over 3 runs (2 excluded: partial or unpriced)'));
+  assert.ok(html.includes('1h 05m') && html.includes('4m 00s'), 'working and waiting time');
+  assert.ok(html.includes('88%'));
+  assert.ok(html.includes('claude-sonnet-5-5') && html.includes('triage'), 'the selected run by stage and by model');
+  assert.ok(html.includes('41%'), 'the ledger cache hit rate');
+  wellFormed(html);
+
+  assert.ok(renderEconomics(ledger(), econ({ cache_hit_rate: null })).includes('n/a'));
+  assert.ok(renderEconomics(ledger({ cache_hit_rate: null, median: { usd: null, messages: null, over: 0, excluded: 0 } }), null).includes('median n/a'));
+  assert.ok(renderEconomics(ledger({ runs: [] }), null).includes('No runs with cost data yet.'));
+  const err = renderEconomics({ error: `bad ${BAD}` }, null);
+  assert.ok(err.includes('role="alert"') && err.includes(`bad ${SHOWN}`));
+  const hostile = renderEconomics(ledger({ runs: [row7({ task: BAD, run: BAD })], label: BAD }), econ({ by_stage: { [BAD]: 1 }, by_model: { [BAD]: { usd: 1, tokens: {} } } }));
+  assert.ok(hostile.includes(SHOWN) && !/<img/i.test(hostile) && !/<script/i.test(hostile));
+  wellFormed(hostile);
+
+  // Central rows: a Project column, unavailable and failing projects listed, the other rows kept.
+  const all = ledger({
+    runs: [row7({ project: 'app-0a1b2c', project_name: 'App One' }), row7({ run: 'r9', project: 'b-0a1b2d', project_name: BAD })],
+    projects: [{ id: 'app-0a1b2c', name: 'App One', available: true, error: null }, { id: 'gone-0a1b2e', name: 'Gone', available: false, error: null }, { id: 'bad-0a1b2f', name: 'Bad', available: true, error: `broken ${BAD}` }],
+  });
+  const central = renderEconomics(all, null);
+  assert.ok(central.indexOf('<th>Project') > -1 && central.indexOf('<th>Project') < central.indexOf('<th>Run'));
+  assert.ok(central.includes('App One') && central.includes(SHOWN));
+  assert.match(central, /Gone[\s\S]*?unavailable/);
+  assert.ok(central.includes(`broken ${SHOWN}`));
+  wellFormed(central);
+
+  // The controller loads <apiBase>/economics only while open; the All view loads /projects/economics.
+  for (const [apiBase, all_, want] of [[CENTRAL, false, `${CENTRAL}/economics`], ['/api', true, '/api/projects/economics']]) {
+    const { createEconomics } = await import('../dashboard/economics.js');
+    const urls = [];
+    const el = fakeEl();
+    const ctl = createEconomics({ apiBase, all: all_, el, baseOf: (p) => `/api/p/${p}`, api: async (u) => { urls.push(u); return u.includes('/runs/') ? detail() : ledger(); } });
+    ctl.refresh();
+    await flush();
+    assert.deepEqual(urls, [], 'nothing is loaded while closed');
+    ctl.open();
+    await flush();
+    assert.deepEqual(urls, [want]);
+    assert.equal(el.hidden, false);
+    assert.ok(el.innerHTML.includes('Estimate from API list prices'));
+    ctl.click({ run: 'r1', project: 'app-0a1b2c' });
+    await flush();
+    assert.equal(urls.at(-1), `${all_ ? '/api/p/app-0a1b2c' : apiBase}/runs/r1`);
+    assert.ok(el.innerHTML.includes('Agents working'), 'the selected run is shown');
+    ctl.close();
+    const n = urls.length;
+    ctl.refresh();
+    await flush();
+    assert.equal(urls.length, n, 'closed again: nothing loaded');
+    ctl.open();
+    ctl.stop();
+    await flush();
+    ctl.open();
+    await flush();
+    assert.equal(urls.length, n + 1, 'a stopped view requests nothing');
+  }
+});
+
+test('board B-22 the All projects view is never drawn into a project that appears on a later refresh', async (t) => {
+  const NOW_ISO = '2026-12-15T12:00:00.000Z';
+  const later = { id: 'later-0a1b2c', name: 'Later', available: true, running: 0, needs_you: 0, cost_today_usd: 0, unreadable: 0, error: null };
+  const els = {};
+  const make = (id) => ({
+    id, innerHTML: '', textContent: '', hidden: false, className: '', dataset: {}, value: '', scrollTop: 0, addEventListener() {}, removeEventListener() {},
+    setAttribute() {}, append() {}, remove() {}, focus() {}, matches: () => false, closest: () => null,
+  });
+  let [lists, boards] = [0, 0];
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  const saved = {};
+  const put = (name, value) => { saved[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
+  put('document', { getElementById: (id) => (els[id] ??= make(id)), createElement: () => make('new'), body: { append() {} }, querySelectorAll: () => [], activeElement: null });
+  put('location', { search: '?t=tok', hash: `#p=${later.id}` });
+  put('window', { addEventListener() {} });
+  put('EventSource', class { addEventListener() {} close() {} });
+  put('setInterval', () => 0);
+  put('clearInterval', () => {});
+  put('fetch', async (url) => {
+    if (url === '/api/projects') return json({ mode: 'central', server_now: NOW_ISO, projects: ++lists === 1 ? [] : [later] });
+    if (url === `/api/p/${later.id}/board`) {
+      if (++boards === 1) return json(board({ cards: [card()] })); // the All view's own fetch
+      return new Promise(() => {}); // the project page's first fetch never answers
+    }
+    return json({});
+  });
+  t.after(() => { for (const [name, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, name, d); else delete globalThis[name]; } });
+  await import('../dashboard/board.js?boot-order');
+  await flush();
+  assert.equal(boards, 2, 'the project page started after the All view drew');
+  assert.ok(!els.cols.innerHTML.includes('overview'), `the overview was drawn into the project's area: ${els.cols.innerHTML.slice(0, 80)}`);
+  assert.equal(els.cols.className, 'board');
+});

@@ -4,6 +4,7 @@
 // DOM wiring starts only when `document` exists, so node tests can import this file.
 
 import { createDrawer } from './drawer.js';
+import { createEconomics } from './economics.js';
 import { apiBaseFor, buildNav, loadProjects, parseHash, renderNav, viewOf } from './nav.js';
 import { buildOverview, loadBoards, renderOverview } from './projects.js';
 
@@ -285,6 +286,30 @@ function clearPage() {
   $('error').hidden = true;
 }
 
+/**
+ * The Economics panel (`#economics`) and its header button (`#econ-open`). `all` is the All-projects view, which loads the
+ * ledger of every project. Returns the controller; `stop()` removes the listeners and the panel's contents.
+ */
+function mountEconomics({ apiBase, api, all = false }) {
+  const el = $('economics');
+  const btn = $('econ-open');
+  btn.hidden = false;
+  const econ = createEconomics({ apiBase, api, el, all, baseOf: (id) => apiBaseFor('central', id) });
+  const open = () => (econ.isOpen() ? econ.close() : econ.open());
+  const click = (e) => {
+    const b = e.target.closest?.('[data-econ-close],tr[data-run]');
+    if (b) econ.click(b.dataset);
+  };
+  const keys = (e) => { if (e.key === 'Enter' && e.target.matches?.('tr[data-run]')) econ.click(e.target.dataset); };
+  btn.addEventListener('click', open);
+  el.addEventListener('click', click);
+  el.addEventListener('keydown', keys);
+  return {
+    refresh: econ.refresh,
+    stop() { btn.removeEventListener('click', open); el.removeEventListener('click', click); el.removeEventListener('keydown', keys); econ.stop(); btn.hidden = true; },
+  };
+}
+
 /** Wires the DOM for one project's `apiBase`; returns a function that stops it and clears what it drew. */
 function mountProject(apiBase) {
   const token = tokenOf();
@@ -295,6 +320,7 @@ function mountProject(apiBase) {
   const el = Object.assign(document.createElement('aside'), { id: 'drawer', className: 'drawer', hidden: true, tabIndex: -1 });
   el.setAttribute('aria-label', 'Run details');
   document.body.append(el);
+  const econ = mountEconomics({ apiBase, api: makeApi(token, (url, init) => fetch(url, init)) });
   const drawer = createDrawer({
     apiBase, el, drafts, now: () => Date.now() + offset, onClose: () => ctl.closeRun(),
     api: makeApi(token, (url, init) => fetch(url, init)), keyOf: (run, gate) => draftKey(apiBase, run, gate),
@@ -304,12 +330,13 @@ function mountProject(apiBase) {
     board(board) {
       offset = ms(board.server_now) - Date.now();
       drawer.setColumns(board.columns);
+      econ.refresh();
       paint(board, { apiBase, token, drafts, now: ms(board.server_now) }, regions, document.activeElement?.tagName);
     },
     run: (detail) => drawer.show(detail),
     error(message) { $('error').textContent = message; $('error').hidden = !message; drawer.note(message); },
     live(text) { $('live').textContent = text; },
-    closeDrawer: () => drawer.stop(),
+    closeDrawer: () => { drawer.stop(); econ.stop(); },
   };
   ctl = createController({ apiBase, token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts, now: Date.now, setTimeout: (f, n) => setTimeout(f, n), clearTimeout: (t) => clearTimeout(t) });
   const click = (e) => {
@@ -325,10 +352,13 @@ function mountProject(apiBase) {
   };
   const keys = (e) => { if (e.key === 'Enter' && e.target.matches?.('article.card')) openCard(e); };
   const tabs = (e) => {
-    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close]');
+    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back]');
     if (b) drawer.click(b.dataset);
   };
-  const onEscape = (e) => { if (e.key === 'Escape') drawer.close(); };
+  const onEscape = (e) => {
+    if (e.key === 'Escape') drawer.close();
+    else if (e.key === 'Enter' && e.target.matches?.('tr[data-agent]')) drawer.click(e.target.dataset);
+  };
   regions.needs.addEventListener('click', click);
   regions.needs.addEventListener('input', type);
   regions.cols.addEventListener('click', openCard);
@@ -357,10 +387,13 @@ function mountAll(onPayload) {
   const main = $('cols');
   main.className = 'all';
   $('head').innerHTML = '<h1>Factory <span>All projects</span></h1>';
+  const econ = mountEconomics({ apiBase: apiBaseFor('central'), api: makeApi(token, (url, init) => fetch(url, init)), all: true });
   const view = {
     board({ payload, boards }) {
-      onPayload(payload);
+      econ.refresh();
+      // Draw first: onPayload may switch to a project, which stops this view and clears the page; the overview must never land in the project's area.
       main.innerHTML = renderOverview(buildOverview(payload.projects, boards, ms(payload.server_now) || Date.now()));
+      onPayload(payload);
     },
     error(message) { $('error').textContent = message; $('error').hidden = !message; },
     live(text) { $('live').textContent = text; },
@@ -374,7 +407,7 @@ function mountAll(onPayload) {
     },
   });
   ctl.start();
-  return () => { ctl.stop(); clearPage(); };
+  return () => { ctl.stop(); econ.stop(); clearPage(); };
 }
 
 /** The page: draws the nav bar from the project list and keeps exactly one view mounted for the hash. */

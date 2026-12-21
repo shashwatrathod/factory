@@ -46,6 +46,14 @@ holds absolute local paths, and one token reaches the runs of every listed repos
 - A decision made in a project's view is written to that project. It starts `dashboard.resume_command` only when that
   repository's config has `dashboard.allow_resume: true`, which is the default under `factoryctl dashboard` and not under `dashboard --all`.
 - In a project's view, the drawer shows documents as plain text when `markdown.js` is not served (central mode).
+- Click an agent in the drawer's Agents tab to see what it was asked, what it did (the last 200 tool uses), the files it
+  touched and its final report. The text is read from the agent's Claude Code transcript only on that click, only from a
+  path listed in the run's `cost/state.json`, and only under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`).
+  Claude Code deletes old transcripts; the panel then says why it is empty and shows the Agent-call description instead.
+- The Economics button opens the cost estimate: the ledger table, the median of fully priced runs, the chosen run's cost by
+  stage and model, time agents worked versus time spent waiting for approval (PR review time is not counted) and the cache
+  hit rate. Under `dashboard --all` the All projects view loads every project's ledger with a Project column; an unavailable
+  or failing project is listed and the others stay visible.
 
 ## Prices
 

@@ -14,7 +14,7 @@ const STATE_CLASS = { running: 'run', done: 'pass', stale: 'amber' };
 const COMPARE = [['arch/approach-', 'compare approaches'], ['arch/critique-', 'compare critiques']];
 
 /** 38m 12s, 1h 04m, 9s. */
-function duration(n) {
+export function duration(n) {
   const s = Math.max(0, Math.floor(n / 1000));
   const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
   if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
@@ -29,7 +29,7 @@ const nowOf = (ui) => (typeof ui.now === 'function' ? ui.now() : ui.now ?? Date.
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}</tbody></table></div>`;
 
 /** The drawer's own state: what the operator chose, kept across re-renders. */
-export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', drafts: {}, columns: [], ...over });
+export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', drafts: {}, columns: [], agent: null, agentData: null, ...over });
 
 // ---- documents ---------------------------------------------------------------------------------
 
@@ -109,6 +109,12 @@ function stateChip(a, now) {
 }
 
 function agentsTab(b, ui, now) {
+  if (ui.agent) {
+    const got = ui.agentData?.id === ui.agent ? ui.agentData : null;
+    const back = '<button data-back="1">← Agents</button>';
+    if (!got) return `<p>${back}</p><p class="empty">Loading…</p>`;
+    return got.error !== undefined ? `<p>${back}</p><p class="notice">Could not load this agent: ${esc(got.error)}</p>` : renderAgentDetail(got.data, ui);
+  }
   if (!b.agents?.length) return '<p class="empty">No subagent activity recorded yet.</p>';
   const rows = b.agents.map((a) => {
     const conf = configuredModel(a, b.card, ui);
@@ -116,6 +122,36 @@ function agentsTab(b, ui, now) {
     return `<tr data-agent="${esc(a.agent_id)}"><td>${esc(a.role || a.agent)}<br><small>${esc(a.stage ?? '')}</small></td><td>${seen}</td><td>${stateChip(a, now)}</td><td>${esc(a.status ?? '')}</td><td>${a.ms ? duration(a.ms) : '—'}</td><td>${money(a.usd)}</td></tr>`;
   });
   return `${table(['Agent', 'Model seen', 'State', 'Status', 'Time', 'USD (estimate)'], rows)}`;
+}
+
+// ---- one agent ----------------------------------------------------------------------------------
+
+const pre = (text) => `<pre class="plain">${esc(text)}</pre>`;
+const section = (title, body) => `<h4>${title}</h4>\n${body}`;
+const list = (label, items) => (items?.length ? `<p><b>${label}</b> (${items.length})</p><ul class="files">${items.map((f) => `<li class="mono">${esc(f)}</li>`).join('')}</ul>` : '');
+
+/**
+ * What one agent was asked, did and reported (`GET <apiBase>/runs/:id/agents/:agentId`). Every value is escaped; the report is
+ * text, never HTML. A reason in `unavailable` is a notice; an unknown cost is never $0.0000.
+ */
+export function renderAgentDetail(a, ui = {}) {
+  const seen = a.model_seen ? `${esc(a.model_seen)}${differs(a.model_seen, a.model_configured) ? ` <span class="mark">differs from configured (${esc(a.model_configured)})</span>` : ''}` : '—';
+  const quiet = Math.max(0, Math.floor((nowOf(ui) - (ms(a.started) + (a.ms || 0))) / 60000));
+  const state = a.state === 'stale' ? chip(`no signal for ${quiet} min`, 'amber') : chip(a.state, STATE_CLASS[a.state] || 'pend');
+  const says = (x, empty) => (x?.text ? `${x.source === 'description' ? '<small>from the Agent call description</small>' : ''}${x.truncated ? '<small>cut at 16,000 characters</small>' : ''}${pre(x.text)}` : `<p class="empty">${empty}</p>`);
+  const items = a.did?.items || [];
+  const did = items.length ? `<small>showing ${items.length} of ${esc(a.did.total)}</small>${pre(items.map((i) => `${i.tool} ${i.target}`.trim()).join('\n'))}` : '<p class="empty">No tool use recorded.</p>';
+  const files = [list('edited', a.files?.edited), list('read', a.files?.read)].join('') || '<p class="empty">No files recorded.</p>';
+  const t = a.tokens;
+  const tokens = t ? table(['input', 'output', 'cache read', 'cache write 5m', 'cache write 1h'], [`<tr>${['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'].map((k) => `<td>${Number(t[k] || 0).toLocaleString('en-US')}</td>`).join('')}</tr>`]) : '';
+  return `<div class="agent"><p><button data-back="1">← Agents</button> <b>${esc(a.agent)}</b> ${state}</p>
+<p class="meta">${esc(a.stage ?? '')} · model ${seen} · ${a.ms ? duration(a.ms) : '—'}</p>
+${(a.unavailable || []).map((r) => `<p class="notice">Not available: ${esc(r)}</p>`).join('\n')}
+${section('Asked', says(a.asked, 'Not available.'))}
+${section('Did', did)}
+${section('Files', files)}
+${section('Report', says(a.report, 'Not available.'))}
+${section('Tokens', `<p class="est">Cost ${typeof a.usd === 'number' ? money(a.usd) : 'unknown'} · estimate</p>${tokens}`)}</div>`;
 }
 
 function gatesTab(d, b) {
@@ -213,6 +249,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     if (stopped || !run || (!active && hold())) return;
     if (!active) ui.scroll = el.scrollTop;
     el.innerHTML = detail ? renderDrawer(detail, ui) : '<p class="empty">Loading…</p>';
+    for (const r of el.querySelectorAll?.('tr[data-agent]') || []) r.tabIndex = 0; // agent rows are reachable by keyboard
     el.scrollTop = ui.scroll;
   }
 
@@ -236,6 +273,18 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       if (!same(ui.logText, v)) [ui.logText, changed] = [v, true];
     }
     if (changed) paint();
+  }
+
+  /** Asks for one agent's detail; the answer is dropped when the drawer moved on, closed or stopped. */
+  async function openAgent(id) {
+    const [mine, id0] = [gen, run];
+    [ui.agent, ui.agentData] = [id, null];
+    paint(true);
+    let v;
+    try { v = { id, data: await api(`${apiBase}/runs/${encodeURIComponent(id0)}/agents/${encodeURIComponent(id)}`) }; } catch (e) { v = { id, error: e.message }; }
+    if (stopped || mine !== gen || ui.agent !== id) return;
+    ui.agentData = v;
+    paint(true);
   }
 
   const close = () => { gen++; [run, detail] = [null, null]; el.hidden = true; el.innerHTML = ''; };
@@ -263,6 +312,8 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     click(data) {
       if (stopped || !run) return;
       if (data.close !== undefined) { close(); onClose(); return; }
+      if (data.agent !== undefined) { openAgent(String(data.agent)); return; }
+      if (data.back !== undefined) { [ui.agent, ui.agentData] = [null, null]; paint(true); return; }
       try {
         if (TABS.some(([k]) => k === data.tab)) ui.tab = data.tab;
         else if (data.files) ui.files = JSON.parse(data.files).filter((f) => typeof f === 'string');

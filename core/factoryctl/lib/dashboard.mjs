@@ -10,7 +10,7 @@ import { containers } from './sandbox.mjs';
 import { readSummary } from './cost.mjs';
 import { folderExists, isProjectId, projectId, readRegistry, registryResolver } from './projects.mjs';
 import { allEconomics, projectSummary } from './central.mjs';
-import { boardOf, buildBoard, buildEconomics, ledgerTotal } from './board.mjs';
+import { agentDetail, boardOf, buildBoard, buildEconomics, isAgentId, ledgerTotal } from './board.mjs';
 import { createPoller } from './cost-poller.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -182,7 +182,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   // Open event streams, each with its scope: `single`, `all` (the All-projects page) or one project id.
   const clients = new Map();
   const classic = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
-  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'board.css', 'nav.js', 'projects.js'];
+  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'economics.js', 'board.css', 'nav.js', 'projects.js'];
   const files = central ? modules : [...classic, ...modules];
   const missing = { error: 'not found' };
 
@@ -347,6 +347,11 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       if (rest[0] === 'board' && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now(), poller: poller.view(id), refreshOf: (run) => poller.refreshOf(id, run) }));
       if (rest[0] === 'economics' && rest.length === 1) return send(res, 200, buildEconomics(dir));
       if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now(), (run) => poller.refreshOf(id, run)) });
+      if (rest[0] === 'runs' && rest[2] === 'agents') {
+        if (rest.length !== 4 || !isAgentId(rest[3])) return send(res, 404, missing);
+        const one = agentDetail(dir, rest[1], rest[3], now());
+        return one ? send(res, 200, one) : send(res, 404, missing);
+      }
       if (rest[0] === 'runs' && rest[2] === 'artifact') {
         const run = loadRun(dir, rest[1]);
         const file = confined(runDir(dir, run.id), url.searchParams.get('path'));

@@ -45,6 +45,44 @@ page (`board.js`) loads `/api/projects`, draws the top bar (`nav.js`), and keeps
 board on `/api/p/<id>` or the All projects view (`projects.js`). Switching stops the old view's stream, timers and drawer first.
 Data stays in each project; the server only reads the registry and each project's own run files.
 
+### Board, drawer and Economics
+
+The board (`board.js`, `board-model.js`) draws one card per run in pipeline-stage columns. A card opens a drawer (Agents,
+Documents, Gates, Cost, Log, `drawer.js`); the Economics button in the header opens the estimate view (`economics.js`). Every
+request is built from an `apiBase` (`/api`, or `/api/p/<id>` in central mode). All cost figures are estimates from API list
+prices and are labelled that way; an unknown cost is shown as unknown or "n/a", never as $0.0000.
+
+Endpoints (each also exists as `/api/p/<id>/<route>`; all need the token and answer `no-store`):
+
+| Route | Returns |
+| --- | --- |
+| `GET /api/board` | columns, cards (`needs`, `live`, `chips`, `status_line`, `cost`, `cost_refresh`), `unreadable[]`, `hidden_done`, `ledger`, `poller`. One corrupt `run.json` is listed in `unreadable` and does not fail the board |
+| `GET /api/runs/:id` | the run as before, plus `board:{card, rounds, agents, economics}` |
+| `GET /api/runs/:id/agents/:agentId` | what one agent was asked, did and reported (see below); an id that fails `^[A-Za-z0-9][\w.-]*$` or never appears in the run's events is 404 |
+| `GET /api/economics` | `{label, as_of, runs, totals, cache_hit_rate, median}` from the ledger and live runs; writes nothing |
+| `GET /api/projects`, `GET /api/projects/economics` | central mode: every registered project's summary, and every project's ledger rows with a `project` column |
+| `POST /api/gates/:id/:gate` | a decision; `reject` without a comment is 400 `comment required` |
+| `GET /api/events` | `data: changed` (central: `changed:<id>`), `event: cost` with `{"runs":[...]}` (central: plus `project`), `: ping` every 25 s |
+
+The agent endpoint is the only code that reads a transcript for the HTTP process (`lib/transcript.mjs`). The path comes only
+from the run's `cost/state.json` (`files`, version 1), never from the URL; its realpath must lie under
+`<CLAUDE_CONFIG_DIR or ~/.claude>/projects`; nothing is scanned. Reads are bounded: the first 64 KB for what the agent was
+asked and the last 256 KB for its tool use, files and final report (a cut first line is dropped), each text is cut to 16,000
+characters (`truncated: true`), at most 200 tool uses are listed, and the body stays under 1 MB. When the transcript cannot be
+used, `unavailable` carries one reason (`transcript outside projects directory`, `transcript not found`,
+`cost state not readable`, `no cost data`), the report is null and "asked" falls back to the description of the Agent call.
+
+The Summary contract: every agent prompt and artifact template opens with `## Summary` (3 to 5 bullets); `triage.json` has a
+`summary` array and verdict findings start with `- ` lines. A card's status line is the first bullet of the latest artifact in
+stage order, as plain text cut to 140 characters; an artifact without a Summary gives no status line and no fallback to an
+earlier file (`dashboard/summary.js`).
+
+The cost poller (`lib/cost-poller.mjs`) runs `factoryctl cost --run <id> --json` in a child process, one at a time across all
+projects, for `running` runs only and only while a browser is connected (each project's `cwd` is its own root). A child that
+runs longer than 30 s is killed and its run is skipped for 5 minutes; a failed or busy child is recorded in the card's
+`cost_refresh` and retried. When a run's `cost/summary.json` changes, the stream sends `event: cost` and the page refetches at
+most once per second. The server never parses a transcript for the board, run or economics endpoints.
+
 ## Cost
 
 Cost is worked out after the fact from Claude Code transcripts, never at hook time. `lib/cost.mjs`

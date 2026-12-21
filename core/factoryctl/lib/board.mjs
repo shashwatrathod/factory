@@ -8,7 +8,8 @@ import { runDir, runsDir } from './run.mjs';
 import { readRecords, readSummary } from './cost.mjs';
 import { readLedger, reportData } from './ledger.mjs';
 import { parseSummary, statusText, summaryFromFindings, summaryFromTriage } from '../dashboard/summary.js';
-import { buildCard, buildColumns, cardParts } from '../dashboard/board-model.js';
+import { buildCard, buildColumns, cardParts, modelFor } from '../dashboard/board-model.js';
+import { CAP, readAgentTranscript } from './transcript.mjs';
 import { cacheHitRate, labelOf, medianOf, unionMs, waitingMs, waitsOf } from '../dashboard/economics-model.js';
 
 export const IDLE = { state: 'idle', last_tick: null, current: null };
@@ -173,4 +174,49 @@ export function boardOf(root, id, now = new Date(), refreshOf = () => null) {
 export function buildEconomics(root) {
   const d = reportData(root);
   return { label: labelOf(d.as_of), as_of: d.as_of, runs: d.runs, totals: d.totals, cache_hit_rate: cacheHitRate(d.totals.tokens), median: medianOf(d.runs) };
+}
+
+// ---- one agent: what it was asked, did and reported ------------------------------------------------
+
+const AGENT_ID = /^[A-Za-z0-9][\w.-]*$/;
+export const isAgentId = (id) => typeof id === 'string' && AGENT_ID.test(id);
+const TOKENS = ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'];
+const sumUsd = (rows) => { const p = rows.filter((r) => typeof r.usd === 'number'); return p.length ? r6(p.reduce((s, r) => s + r.usd, 0)) : null; };
+
+/** The description of the Agent call that started each agent (the Nth call goes with the Nth start). */
+function described(events) {
+  const [calls, out] = [[], new Map()];
+  for (const e of events) {
+    if (!e.agent_id) { if (e.type === 'hook.PreToolUse' && /^(Agent|Task)$/.test(e.data?.tool)) calls.push(e.data.description || null); } else if (e.type === 'hook.SubagentStart') out.set(e.agent_id, calls.shift() ?? null);
+  }
+  return out;
+}
+
+/**
+ * `GET /api/runs/:id/agents/:agentId`. Null when the run's events never mention the agent. The transcript is read only
+ * here, through transcript.mjs; a transcript that cannot be used leaves `unavailable` with a reason and no report.
+ */
+export function agentDetail(root, id, agentId, now = new Date()) {
+  const f = AGENT_ID.test(id) ? readFacts(root, id) : null; // the same id syntax as a run id
+  if (!f) throw new Error(`run not found: ${id}`);
+  if (!f.events.some((e) => e.agent_id === agentId)) return null;
+  const { cfg } = loadCfg(root);
+  const row = cardParts({ ...f, columns: buildColumns(cfg), timeoutMin: cfg?.limits.run_timeout_min }, now).agents.find((a) => a.agent_id === agentId)
+    ?? { agent: null, stage: null, state: 'unknown', started: null, ended: null, ms: 0 };
+  let records = [];
+  try { records = readRecords(root, id).filter((r) => r.agent_id === agentId); } catch { /* a corrupt records file leaves the cost empty */ }
+  const stage = cfg?.pipeline.find((s) => s.id === row.stage);
+  const by_model = {};
+  for (const m of new Set(records.map((r) => r.model))) { const mine = records.filter((r) => r.model === m); by_model[m] = { messages: mine.length, usd: sumUsd(mine) }; }
+  const tr = readAgentTranscript(root, id, agentId);
+  const call = described(f.events).get(agentId);
+  const none = { text: null, source: null };
+  return {
+    agent_id: agentId, agent: row.agent, stage: row.stage, model_configured: stage ? modelFor(stage, cfg) : null, model_seen: records.at(-1)?.model ?? null,
+    state: row.state, started: row.started, ended: row.ended, ms: row.ms,
+    asked: tr.asked ? { ...tr.asked, source: 'transcript' } : call ? { text: call.slice(0, CAP), truncated: call.length > CAP, source: 'description' } : none,
+    did: tr.did, files: tr.files, report: tr.report ? { ...tr.report, source: 'transcript' } : none,
+    tokens: records.length ? Object.fromEntries(TOKENS.map((k) => [k, records.reduce((s, r) => s + (r.tokens?.[k] || 0), 0)])) : null,
+    usd: sumUsd(records), by_model, estimate: true, unavailable: tr.unavailable,
+  };
 }
