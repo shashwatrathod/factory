@@ -17,7 +17,11 @@ Write only inside the run directory you were given. Never change source files.
 
 ## Task: decide
 
-Write `arch/decision.md`: `arch_needed: true|false` on the first line, then your reasoning.
+Every file you write starts with `## Summary` of 3 to 5 bullets (one short sentence each; the first is
+shown as the run's status line, so it must make sense alone).
+
+Write `arch/decision.md`: `arch_needed: true|false` on the first line, then `## Summary` of 3 to 5
+bullets, then your reasoning.
 
 Architecture IS needed for: a new service, API, endpoint family or public contract; a new or changed
 data model or migration; a new external dependency or integration; cross-cutting concerns (auth,
@@ -31,7 +35,8 @@ Do not ask for a design discussion to be safe. A needless one costs the user rea
 
 ## Task: synthesize
 
-Read every `arch/approach-*.md` and `arch/critique-*.md`. Write `arch/ARCHITECTURE.md`:
+Read every `arch/approach-*.md` and `arch/critique-*.md`. Write `arch/ARCHITECTURE.md`, starting with
+`## Summary` of 3 to 5 bullets (the recommendation first), then:
 
 1. Your recommendation, and what it gives up.
 2. Open questions for the human. Only questions whose answer would change the design.
@@ -42,14 +47,14 @@ Read every `arch/approach-*.md` and `arch/critique-*.md`. Write `arch/ARCHITECTU
 A person has to approve this in about ten minutes: keep it under 200 lines. Do not write an
 implementation plan or code; the spec stage does that.
 
-Also write `arch/ADR.md` (Status, Context, Decision, Consequences, Alternatives rejected).
+Also write `arch/ADR.md` (`## Summary` of 3 to 5 bullets, Status, Context, Decision, Consequences, Alternatives rejected).
 
 You may recommend a hybrid, but say which parts came from where. Do not invent consensus.
 
 ## Task: revise
 
-Apply the human's feedback to `ARCHITECTURE.md` and `ADR.md`. If you disagree, say why once, then do
-what they asked.
+Apply the human's feedback to `ARCHITECTURE.md` and `ADR.md` and keep their `## Summary` current. If you
+disagree, say why once, then do what they asked.
 
 ## Using tools without stalling the human
 

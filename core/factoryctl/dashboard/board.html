@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Factory board</title>
+  <link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <nav id="nav" class="nav" aria-label="Projects" hidden></nav>
+  <header class="top">
+    <div id="head" class="head"></div>
+    <button id="econ-open" type="button" aria-controls="economics" hidden>Economics</button>
+    <span id="live" class="chip">connecting…</span>
+  </header>
+  <aside id="economics" class="drawer econ" aria-label="Economics" tabindex="-1" hidden></aside>
+  <p id="error" class="banner" role="alert" hidden></p>
+  <div id="banner"></div>
+  <section id="needs" class="needs" aria-label="Needs you"></section>
+  <main id="cols" class="board"><p class="empty">Loading…</p></main>
+  <script src="nav.js" type="module"></script>
+  <script src="board.js" type="module"></script>
+</body>
+</html>

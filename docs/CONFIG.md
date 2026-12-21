@@ -19,7 +19,41 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `stop_conditions` | any of the five in the defaults; remove one to turn it off |
 | `paths.protected` / `load_bearing` / `tests` | globs |
 | `dashboard.port` / `resume_command` | `[]` disables headless resume |
+| `dashboard.allow_resume` | whether a dashboard decision may start `resume_command`. Unset: `true` for `factoryctl dashboard`, `false` for `dashboard --all`. An explicit value is honoured in both |
 | `pricing.models.<id>.<kind>` | USD per million tokens for the cost report; see [Prices](#prices) |
+
+## Several repositories
+
+`factoryctl projects add [--path <dir>]`, `projects list [--json]` and `projects remove <id>` keep a list of
+repositories in `~/.factory/projects.json` (set `FACTORY_HOME` to use another directory); `init-write` adds the
+repository it runs in. `factoryctl dashboard --all [--port <n>]` serves every listed repository. The file
+holds absolute local paths, and one token reaches the runs of every listed repository.
+
+### The central page
+
+`dashboard --all` serves the board only: `/` and `/board.html` are the board, and `index.html`, `app.js`,
+`markdown.js` and `styles.css` answer 404 there. The classic page is single-project only: it exists at
+`/index.html` under `factoryctl dashboard`, and the board there links to it with "Classic view".
+
+- A bar at the top lists All projects and one tab per registered repository, with its running and needs-you counts. The
+  chosen view is in the address: `#p=<id>` is one project, no hash or `#all` is All projects (also when only one
+  repository is registered). A bookmark or a shared link keeps the view. An id that is not registered shows All projects
+  with "Project not found".
+- A repository whose folder is gone stays in the list as unavailable and cannot be selected until you remove it.
+- At 640 px and below the tabs become a select with the same entries.
+- All projects shows what needs you in every project, the running agents, and today's cost per project (the server's
+  local day, an estimate). Approve and Request changes are in a project's own view, not here.
+- A decision made in a project's view is written to that project. It starts `dashboard.resume_command` only when that
+  repository's config has `dashboard.allow_resume: true`, which is the default under `factoryctl dashboard` and not under `dashboard --all`.
+- In a project's view, the drawer shows documents as plain text when `markdown.js` is not served (central mode).
+- Click an agent in the drawer's Agents tab to see what it was asked, what it did (the last 200 tool uses), the files it
+  touched and its final report. The text is read from the agent's Claude Code transcript only on that click, only from a
+  path listed in the run's `cost/state.json`, and only under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`).
+  Claude Code deletes old transcripts; the panel then says why it is empty and shows the Agent-call description instead.
+- The Economics button opens the cost estimate: the ledger table, the median of fully priced runs, the chosen run's cost by
+  stage and model, time agents worked versus time spent waiting for approval (PR review time is not counted) and the cache
+  hit rate. Under `dashboard --all` the All projects view loads every project's ledger with a Project column; an unavailable
+  or failing project is listed and the others stay visible.
 
 ## Prices
 

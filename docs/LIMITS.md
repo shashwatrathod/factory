@@ -12,6 +12,7 @@
   `node`, `git` and `gh` shell commands, but `node` can run arbitrary code. Use them only on
   repositories where you trust who can open issues, or on disposable runners with scoped tokens.
 - **`dashboard.resume_command` is run when you click Approve.** Check it in repositories you did not set up.
+  `factoryctl dashboard --all` runs it only where that repository's config sets `dashboard.allow_resume: true`.
 - **Linux:** the sandbox runs as root, so files it creates in the worktree are root-owned.
 - Sandbox templates for Python, Go, Rust and Java have not been exercised end to end; Node has.
 - **Permission prompts are frequent.** The plugin cannot grant itself permissions, so each factoryctl

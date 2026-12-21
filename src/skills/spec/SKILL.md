@@ -7,7 +7,8 @@ Run factoryctl as: `{{CTL}}`.
 1. Spawn `{{AGENT:factory-specifier}}` with {{SPAWNER}}. Give it the task, the run directory and the
    absolute path of the spec template: `templates/spec-template.md` in the run directory
    (`run stage start` puts it there).
-2. Check `spec/SPEC.md`: every section filled, every behaviour has a row in the test matrix.
+2. Check `spec/SPEC.md`: it has a `## Summary` of 3 to 5 bullets right after the title, every section is
+   filled, and every behaviour has a row in the test matrix.
 3. If there are open questions and the run is attended, ask the user, then have the specifier fold the
    answers in. Unattended with open questions: end the stage `fail` with the questions as the note.
 4. If the spec lists more than one slice: `factoryctl run set slices=<n>`.

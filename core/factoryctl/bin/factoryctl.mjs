@@ -9,7 +9,8 @@ import * as sandbox from '../lib/sandbox.mjs';
 import { claim, revisePr, reviseLocal } from '../lib/claim.mjs';
 import { handleHook } from '../lib/hook.mjs';
 import * as init from '../lib/init.mjs';
-import { serve } from '../lib/dashboard.mjs';
+import { serve, serveAll } from '../lib/dashboard.mjs';
+import { addProject, projectsCommand, registryFile } from '../lib/projects.mjs';
 
 const HELP = `factoryctl: state, gates and sandbox for the software factory
 
@@ -29,7 +30,8 @@ const HELP = `factoryctl: state, gates and sandbox for the software factory
   claim | diff | revert-check | verdict <verify|critique> ACCEPT|REJECT --findings <text>
   sandbox build|deps|exec|ps|shell|clean [-- <command>]
   event <type> --data <json>
-  status | dashboard [--port <n>] | hook <event> [--harness antigravity]
+  projects add [--path <dir>] | list [--json] | remove <id>   repositories the central dashboard serves
+  status | dashboard [--port <n>] [--all] | hook <event> [--harness antigravity]
 
 Every run command accepts --run <id>; the default is the current run.`;
 
@@ -143,7 +145,13 @@ async function main(argv) {
   switch (cmd) {
     case 'config': return print(loadConfig(root));
     case 'init-scan': return print(init.scan(root));
-    case 'init-write': return print(init.write(root, answersFrom(flags.answers)));
+    case 'init-write': {
+      const report = init.write(root, answersFrom(flags.answers));
+      // Registering is a convenience: a failure is a warning and never changes stdout or the exit code.
+      try { addProject(root); } catch (e) { console.error(`warning: could not register this repository in ${registryFile()}: ${e.reason ?? e.message}`); }
+      return print(report);
+    }
+    case 'projects': return print(projectsCommand(sub, more, flags));
     case 'labels': return print(init.createLabels(root));
     case 'doctor': {
       const report = init.doctor(root);
@@ -152,7 +160,9 @@ async function main(argv) {
       return;
     }
     case 'status': return print(statusText(root));
-    case 'dashboard': return serve(root, flags.port ? Number(flags.port) : loadConfig(root).dashboard.port);
+    case 'dashboard':
+      if (flags.all) return serveAll(flags.port ? Number(flags.port) : 4747);
+      return serve(root, flags.port ? Number(flags.port) : loadConfig(root).dashboard.port);
 
     case 'run': {
       if (sub === 'new') {

@@ -3,15 +3,52 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { assetDir, writeJson } from './util.mjs';
+import { assetDir, readJson, writeJson } from './util.mjs';
 import { loadConfig } from './config.mjs';
 import { addEvent, decideGate, listRuns, loadRun, readGate, runDir, runsDir } from './run.mjs';
 import { containers } from './sandbox.mjs';
 import { readSummary } from './cost.mjs';
-import { readLedger } from './ledger.mjs';
+import { folderExists, isProjectId, projectId, readRegistry, registryResolver } from './projects.mjs';
+import { allEconomics, projectSummary } from './central.mjs';
+import { agentDetail, boardOf, buildBoard, buildEconomics, isAgentId, ledgerTotal } from './board.mjs';
+import { createPoller } from './cost-poller.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const TEXT = /\.(md|json|jsonl|log|txt)$/;
+const LIVE = ['running', 'awaiting_human', 'pr_open'];
+
+/** Ids of the runs in `root` whose status is one of `want`, sorted. An unreadable run.json is skipped. */
+function idsWhere(root, want) {
+  let names = [];
+  try { names = fs.readdirSync(runsDir(root)).sort(); } catch { return []; }
+  return names.filter((id) => {
+    try { return want.includes(readJson(path.join(runDir(root, id), 'run.json'))?.status); } catch { return false; }
+  });
+}
+
+/**
+ * One look at a project's run files: `changed` when a run.json or events.jsonl moved, `runs` (sorted) whose
+ * cost/summary.json mtime moved since the last look. `st` keeps the last stamp and mtimes; the first look
+ * (`st.costs` null) is a baseline and reports no cost change. Null when the runs folder cannot be read.
+ */
+function sweep(root, st) {
+  let names;
+  try { names = fs.readdirSync(runsDir(root)); } catch { return null; }
+  const costs = new Map();
+  const stat = (id, ...f) => { try { return fs.statSync(path.join(runDir(root, id), ...f)); } catch { return null; } };
+  const stamp = names.flatMap((id) => ['run.json', 'events.jsonl'].map((f) => {
+    const s = stat(id, f);
+    return s ? `${id}/${f}:${s.mtimeMs}:${s.size}` : '';
+  })).join('|');
+  for (const id of names) {
+    const s = stat(id, 'cost', 'summary.json');
+    if (s) costs.set(id, s.mtimeMs);
+  }
+  const runs = st.costs ? [...costs].filter(([id, m]) => st.costs.get(id) !== m).map(([id]) => id).sort() : [];
+  const changed = stamp !== st.stamp;
+  Object.assign(st, { stamp, costs });
+  return { changed, runs };
+}
 
 function artifacts(dir, base = dir) {
   if (!fs.existsSync(dir)) return [];
@@ -79,16 +116,6 @@ const full = (s) => ({
   by_stage: s.by_stage, by_agent: s.by_agent, by_model: s.by_model, coverage: s.coverage,
 });
 
-function ledgerTotal(root) {
-  try {
-    const { lines } = readLedger(root);
-    const usd = lines.reduce((sum, l) => sum + (typeof l.usd === 'number' ? l.usd : 0), 0);
-    return { runs: lines.length, usd: Math.round(usd * 1e6) / 1e6 };
-  } catch (e) {
-    return { runs: null, usd: null, error: e.message };
-  }
-}
-
 function overview(root) {
   let cfg = null;
   let error = null;
@@ -114,11 +141,21 @@ export function detail(root, id) {
   return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full) };
 }
 
-/** After a decision on an unattended run, nothing is waiting, so start a headless session. */
-function resume(root, run) {
-  const cfg = loadConfig(root);
+/**
+ * After a decision on an unattended run, nothing is waiting, so start a headless session in that project's root.
+ * `dashboard.allow_resume` decides; unset means no in central mode and yes in single-project mode.
+ */
+function resume(root, run, central) {
+  let cfg;
+  try {
+    cfg = loadConfig(root);
+  } catch (e) {
+    if (central) return false;
+    throw e;
+  }
   const template = cfg.dashboard.resume_command;
-  if (!run.unattended || !template?.length) return false;
+  const allow = cfg.dashboard.allow_resume;
+  if (!(typeof allow === 'boolean' ? allow : !central) || !run.unattended || !template?.length) return false;
   const [cmd, ...args] = template.map((a) => a.replaceAll('{id}', run.id));
   const out = fs.openSync(path.join(runDir(root, run.id), 'logs', 'resume.log'), 'a');
   const child = spawn(cmd, args, { cwd: root, detached: true, stdio: ['ignore', out, out] });
@@ -128,9 +165,26 @@ function resume(root, run) {
   return true;
 }
 
-export function createServer(root, token = crypto.randomBytes(18).toString('base64url')) {
+/**
+ * `opts`: `central` serves every registered project (`root` is then null) and only the prefixed routes
+ * `/api/p/<id>/...`; `resolve(id) -> root | null` and `list() -> [{id, name, root}]` default to the registry.
+ * Single-project mode builds a resolver with exactly one project and also keeps the unprefixed routes.
+ * `refresh(runId, root) -> ChildProcess` (default: the bundled CLI's `cost`), `tickMs`, `killMs`, `skipMs`, `pingMs`,
+ * `stampMs` and `now` are test seams.
+ */
+export function createServer(root, token = crypto.randomBytes(18).toString('base64url'), opts = {}) {
+  const { central = false, stampMs = 700, pingMs = 25000, tickMs = 5000, now = () => new Date() } = opts;
+  const only = central ? null : projectId(root);
+  const registry = central ? registryResolver() : null;
+  const resolve = opts.resolve || (central ? registry.resolve : (id) => (id === only ? root : null));
+  const list = opts.list || (central ? registry.list : () => [{ id: only, name: path.basename(root), root }]);
   const assets = assetDir('dashboard');
-  const clients = new Set();
+  // Open event streams, each with its scope: `single`, `all` (the All-projects page) or one project id.
+  const clients = new Map();
+  const classic = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
+  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'economics.js', 'board.css', 'nav.js', 'projects.js'];
+  const files = central ? modules : [...classic, ...modules];
+  const missing = { error: 'not found' };
 
   const send = (res, code, body, type = 'application/json') => {
     res.writeHead(code, {
@@ -149,21 +203,125 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
     return given.length === want.length && crypto.timingSafeEqual(given, want);
   };
 
+  // ---- live updates: change stamps per stream scope, pings, and the cost poller ----------------
+  const states = new Map(); // scope -> Map(project id -> { stamp, costs, root })
+  const statesOf = (scope) => states.get(scope) ?? states.set(scope, new Map()).get(scope);
+  let liveCache = { at: 0, projects: [] };
+
+  /** Projects with a running, awaiting_human or pr_open run. Re-read at most every `tickMs`. */
+  const liveProjects = () => {
+    if (Date.now() - liveCache.at >= tickMs) liveCache = { at: Date.now(), projects: list().filter((p) => folderExists(p.root) && idsWhere(p.root, LIVE).length) };
+    return liveCache.projects;
+  };
+  /** The projects a stream is told about: the one project, a live project (All page), or the stream's own project. */
+  const trackedOf = (scope) => {
+    if (scope === 'single') return [{ id: only, root }];
+    if (scope === 'all') return liveProjects();
+    const dir = resolve(scope);
+    return dir && folderExists(dir) ? [{ id: scope, root: dir }] : [];
+  };
+  const tell = (scope, text) => {
+    for (const [res, s] of clients) if (s === scope) res.write(text);
+  };
+
+  /** The first stream of a scope takes a cost baseline, so a summary rewritten just after connecting is still reported. */
+  function baseline(scope) {
+    if ([...clients.values()].includes(scope)) return;
+    const mine = statesOf(scope);
+    for (const p of trackedOf(scope)) {
+      const probe = { stamp: '', costs: null };
+      sweep(p.root, probe);
+      mine.set(p.id, Object.assign(mine.get(p.id) ?? { stamp: '', root: p.root }, { costs: probe.costs }));
+    }
+  }
+
+  /** Pushes what changed in one project to one scope: `changed` (tagged in central mode) and `event: cost`. False when unreadable. */
+  function look(scope, id, st) {
+    const out = sweep(st.root, st);
+    if (!out) return false;
+    if (out.changed) tell(scope, `data: changed${central ? `:${id}` : ''}\n\n`);
+    if (out.runs.length) tell(scope, `event: cost\ndata: ${JSON.stringify(central ? { project: id, runs: out.runs } : { runs: out.runs })}\n\n`);
+    return true;
+  }
+
+  const open = (req, res, scope) => {
+    baseline(scope);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    res.write('retry: 2000\n\n');
+    clients.set(res, scope);
+    return req.on('close', () => clients.delete(res));
+  };
+
+  // Poll rather than fs.watch: recursive watching differs between platforms.
+  const stamps = setInterval(() => {
+    try {
+      const active = new Set(clients.values());
+      if (central) for (const scope of [...states.keys()]) if (!active.has(scope)) states.delete(scope);
+      for (const scope of active) {
+        const mine = statesOf(scope);
+        const tracked = trackedOf(scope);
+        // A project that just left the set gets one last look, so the change that ended its last live run is still pushed.
+        for (const [id, st] of mine) {
+          if (tracked.some((p) => p.id === id)) continue;
+          look(scope, id, st);
+          mine.delete(id);
+        }
+        for (const p of tracked) {
+          const st = mine.get(p.id) ?? mine.set(p.id, { stamp: '', costs: null, root: p.root }).get(p.id);
+          if (!look(scope, p.id, st) && central) mine.delete(p.id); // a vanished folder is dropped, not an error
+        }
+      }
+    } catch { /* an unreadable registry skips this tick */ }
+  }, stampMs);
+  const pings = setInterval(() => { for (const res of clients.keys()) res.write(': ping\n\n'); }, pingMs);
+
+  /** Running runs of the projects being viewed, in registry then run order. Empty with no browser connected. */
+  const pending = () => {
+    if (!clients.size) return [];
+    const scopes = new Set(clients.values());
+    const projects = !central ? [{ id: only, root }] : scopes.has('all') ? list() : [...scopes].map((id) => ({ id, root: resolve(id) }));
+    return projects.filter((p) => p.root && folderExists(p.root)).flatMap((p) => idsWhere(p.root, ['running']).map((run) => ({ project: p.id, root: p.root, run })));
+  };
+  const poller = createPoller({ pending, refresh: opts.refresh, tickMs, killMs: opts.killMs, skipMs: opts.skipMs, now });
+
   const server = http.createServer((req, res) => {
     // Refuse other hostnames so a web page cannot reach this server by DNS rebinding.
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return send(res, 403, { error: 'bad host' });
-    const url = new URL(req.url, 'http://localhost');
-    const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     try {
+      const url = new URL(req.url, 'http://localhost');
+      const raw = url.pathname.split('/').filter(Boolean);
+      let parts = null;
+      try { parts = raw.map(decodeURIComponent); } catch { /* a malformed % sequence is a 404 below */ }
+      if ((raw[0] === 'api' || parts?.[0] === 'api') && !authorized(req, url)) return send(res, 401, { error: 'missing or wrong token' });
+      if (!parts) return send(res, 404, missing);
+      if (central && parts[1] === 'events' && parts[0] === 'api' && parts.length === 2 && req.method === 'GET') return open(req, res, 'all');
       if (parts[0] !== 'api') {
-        const name = parts[0] || 'index.html';
-        if (parts.length > 1 || !['index.html', 'app.js', 'markdown.js', 'styles.css'].includes(name)) return send(res, 404, { error: 'not found' });
+        // `/` is the board in both modes. The classic page is at /index.html in single-project mode only (central mode lists no classic file).
+        const name = parts[0] || 'board.html';
+        if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
         return send(res, 200, fs.readFileSync(path.join(assets, name)), TYPES[path.extname(name)]);
       }
-      if (!authorized(req, url)) return send(res, 401, { error: 'missing or wrong token' });
+
+      if (parts[1] === 'projects') {
+        if (req.method !== 'GET' || parts.length > 3 || (parts.length === 3 && parts[2] !== 'economics')) return send(res, 404, missing);
+        if (parts[2]) return send(res, 200, allEconomics(list()));
+        const at = now();
+        const projects = list().map((p) => projectSummary(p, at));
+        return send(res, 200, central ? { mode: 'central', server_now: at.toISOString(), projects } : { mode: 'single', projects });
+      }
+
+      // Every other route belongs to one project: `/api/p/<id>/...`, or `/api/...` in single-project mode.
+      const prefixed = parts[1] === 'p';
+      if (!prefixed && central) return send(res, 404, missing);
+      const id = prefixed ? parts[2] : only;
+      const rest = parts.slice(prefixed ? 3 : 1);
+      if (!isProjectId(id)) return send(res, 404, missing);
+      const dir = resolve(id);
+      if (!dir) return send(res, 404, missing);
+      if ((prefixed || central) && !folderExists(dir)) return send(res, 404, { error: 'project unavailable' });
 
       if (req.method === 'POST') {
-        if (parts[1] !== 'gates' || parts.length !== 4) return send(res, 404, { error: 'not found' });
+        if (rest[0] !== 'gates' || rest.length !== 3) return send(res, 404, missing);
         let body = '';
         req.on('data', (c) => {
           body += c;
@@ -172,9 +330,10 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
         req.on('end', () => {
           try {
             const { decision, comment } = JSON.parse(body || '{}');
-            const run = loadRun(root, parts[2]);
-            const gate = decideGate(root, run.id, parts[3], decision, { by: 'dashboard', comment: String(comment || '') });
-            send(res, 200, { gate, resumed: resume(root, run) });
+            if (decision === 'reject' && !String(comment ?? '').trim()) return send(res, 400, { error: 'comment required' });
+            const run = loadRun(dir, rest[1]);
+            const gate = decideGate(dir, run.id, rest[2], decision, { by: 'dashboard', comment: String(comment || '') });
+            send(res, 200, { gate, resumed: resume(dir, run, central) });
           } catch (e) {
             send(res, 400, { error: e.message });
           }
@@ -182,55 +341,61 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
         return;
       }
 
-      if (parts[1] === 'events') {
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-        res.write('retry: 2000\n\n');
-        clients.add(res);
-        return req.on('close', () => clients.delete(res));
+      if (rest[0] === 'events') return open(req, res, central ? id : 'single');
+      if (rest[0] === 'sandbox') return send(res, 200, containers(dir));
+      if (rest[0] === 'runs' && rest.length === 1) return send(res, 200, overview(dir));
+      if (rest[0] === 'board' && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now(), poller: poller.view(id), refreshOf: (run) => poller.refreshOf(id, run) }));
+      if (rest[0] === 'economics' && rest.length === 1) return send(res, 200, buildEconomics(dir));
+      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now(), (run) => poller.refreshOf(id, run)) });
+      if (rest[0] === 'runs' && rest[2] === 'agents') {
+        if (rest.length !== 4 || !isAgentId(rest[3])) return send(res, 404, missing);
+        const one = agentDetail(dir, rest[1], rest[3], now());
+        return one ? send(res, 200, one) : send(res, 404, missing);
       }
-      if (parts[1] === 'sandbox') return send(res, 200, containers(root));
-      if (parts[1] === 'runs' && parts.length === 2) return send(res, 200, overview(root));
-      if (parts[1] === 'runs' && parts.length === 3) return send(res, 200, detail(root, parts[2]));
-      if (parts[1] === 'runs' && parts[3] === 'artifact') {
-        const run = loadRun(root, parts[2]);
-        const file = confined(runDir(root, run.id), url.searchParams.get('path'));
-        if (!file) return send(res, 404, { error: 'not found' });
+      if (rest[0] === 'runs' && rest[2] === 'artifact') {
+        const run = loadRun(dir, rest[1]);
+        const file = confined(runDir(dir, run.id), url.searchParams.get('path'));
+        if (!file) return send(res, 404, missing);
         return send(res, 200, tail(file, Number(url.searchParams.get('tail')) || 0), 'text/plain');
       }
-      return send(res, 404, { error: 'not found' });
+      return send(res, 404, missing);
     } catch (e) {
       return send(res, 500, { error: e.message });
     }
   });
 
-  // Poll rather than fs.watch: recursive watching differs between platforms.
-  let last = '';
-  const timer = setInterval(() => {
-    if (!clients.size || !fs.existsSync(runsDir(root))) return;
-    const stamp = fs.readdirSync(runsDir(root)).flatMap((id) => ['run.json', 'events.jsonl'].map((f) => {
-      try {
-        const s = fs.statSync(path.join(runDir(root, id), f));
-        return `${id}/${f}:${s.mtimeMs}:${s.size}`;
-      } catch { return ''; }
-    })).join('|');
-    if (stamp !== last) {
-      last = stamp;
-      for (const c of clients) c.write('data: changed\n\n');
-    }
-  }, 700);
-  server.on('close', () => clearInterval(timer));
+  // Closing stops the timers and kills a live cost child at once, even while event streams keep the socket open.
+  const stop = () => {
+    clearInterval(stamps);
+    clearInterval(pings);
+    poller.stop();
+  };
+  const close = server.close.bind(server);
+  server.close = (cb) => { stop(); return close(cb); };
+  server.on('close', stop);
   return { server, token };
 }
 
-export function serve(root, port = 4747) {
-  const { server, token } = createServer(root);
+function listen(server, port, token, onListening) {
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? `port ${port} is in use; pass --port <n>` : e.message);
     process.exit(1);
   });
   server.listen(port, '127.0.0.1', () => {
     const address = `http://localhost:${server.address().port}/?t=${token}`;
-    writeJson(path.join(root, '.factory', 'dashboard.json'), { url: address, pid: process.pid });
+    onListening?.(address);
     console.log(`factory dashboard: ${address}`);
   });
+}
+
+export function serve(root, port = 4747) {
+  const { server, token } = createServer(root);
+  listen(server, port, token, (address) => writeJson(path.join(root, '.factory', 'dashboard.json'), { url: address, pid: process.pid }));
+}
+
+/** One server for every registered project. Reads no repository config and writes no dashboard.json. */
+export function serveAll(port = 4747) {
+  readRegistry(); // an unreadable registry stops the command before it listens
+  const { server, token } = createServer(null, undefined, { central: true });
+  listen(server, port, token);
 }

@@ -9,6 +9,9 @@ Spawn the agent named by `run next` (`{{AGENT:factory-verifier}}` for verify,
 path, the slice's behaviour IDs and the factoryctl command. Do **not** describe the implementation or
 your opinion of it.
 
+Tell the agent that the `--findings` text must begin with 3 to 5 `- ` lines (the verdict and the reasons that
+matter, one short sentence each); the board shows the first one.
+
 Read the recorded verdict (`factoryctl run show`):
 - `ACCEPT` → end the stage `ok`.
 - `REJECT` → end the stage `fail`. The factory sends the run back to implement; pass the findings along.

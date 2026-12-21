@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 Write `spec/SPEC.md` in the run directory using the spec template you were given. Read the charter,
 triage output, `arch/ARCHITECTURE.md` when present (the approved design is binding), and the code.
+The spec starts with its title, then `## Summary` of 3 to 5 bullets (what changes, how many behaviours and
+slices, the main risk; the first bullet is shown as the run's status line, so it must make sense alone).
 
 - Describe behaviour that can be observed from outside, not implementation steps.
 - Every behaviour has an ID (`B-01`…), a Given/When/Then, one tag (happy, edge, error, failure), and

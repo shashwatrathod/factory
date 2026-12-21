@@ -1,5 +1,8 @@
 # Spec: <title>
 
+## Summary
+- <3 to 5 bullets, one short sentence each: what changes, how many behaviours and slices, the main risk>
+
 ## 1. Scope and boundaries
 In scope:
 Out of scope:
