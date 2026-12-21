@@ -275,12 +275,19 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   }, stampMs);
   const pings = setInterval(() => { for (const res of clients.keys()) res.write(': ping\n\n'); }, pingMs);
 
-  /** Running runs of the projects being viewed, in registry then run order. Empty with no browser connected. */
+  /** Runs of the projects being viewed that need a cost refresh, in registry then run order. Empty with no browser connected. */
   const pending = () => {
     if (!clients.size) return [];
     const scopes = new Set(clients.values());
     const projects = !central ? [{ id: only, root }] : scopes.has('all') ? list() : [...scopes].map((id) => ({ id, root: resolve(id) }));
-    return projects.filter((p) => p.root && folderExists(p.root)).flatMap((p) => idsWhere(p.root, ['running']).map((run) => ({ project: p.id, root: p.root, run })));
+    // Running runs come first. Only when none of the viewed projects has one, every other run that has no cost summary
+    // yet (a task waiting for review, a finished one) gets one look and then rests for `skipMs`, so its cost shows
+    // without anyone running `factoryctl cost`.
+    const unpriced = (r, id) => { try { return !readSummary(r, id); } catch { return false; } };
+    const there = projects.filter((p) => p.root && folderExists(p.root));
+    const running = there.flatMap((p) => idsWhere(p.root, ['running']).map((run) => ({ project: p.id, root: p.root, run })));
+    if (running.length) return running;
+    return there.flatMap((p) => idsWhere(p.root, ['awaiting_human', 'pr_open', 'blocked', 'failed', 'done']).filter((id) => unpriced(p.root, id)).map((run) => ({ project: p.id, root: p.root, run, once: true })));
   };
   const poller = createPoller({ pending, refresh: opts.refresh, tickMs, killMs: opts.killMs, skipMs: opts.skipMs, now });
 

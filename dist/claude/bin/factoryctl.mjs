@@ -10176,7 +10176,7 @@ function createPoller({ pending, refresh = defaultRefresh, tickMs = 5e3, killMs 
       live = null;
       if (killed) return;
       const first = (error ? error.message : stderr.split("\n").find((l) => l.trim()) || `exited with code ${code}`).slice(0, 200);
-      if (code === 0 && !error) record(c, "ok", null);
+      if (code === 0 && !error) record(c, "ok", null, !!c.once);
       else record(c, BUSY.test(first) ? "busy" : "failed", first);
     };
     proc.once("error", (e) => finish(null, e));
@@ -10468,7 +10468,17 @@ data: ${JSON.stringify(central ? { project: id, runs: out.runs } : { runs: out.r
     if (!clients.size) return [];
     const scopes = new Set(clients.values());
     const projects = !central ? [{ id: only, root }] : scopes.has("all") ? list() : [...scopes].map((id) => ({ id, root: resolve(id) }));
-    return projects.filter((p) => p.root && folderExists(p.root)).flatMap((p) => idsWhere(p.root, ["running"]).map((run) => ({ project: p.id, root: p.root, run })));
+    const unpriced = (r, id) => {
+      try {
+        return !readSummary(r, id);
+      } catch {
+        return false;
+      }
+    };
+    const there = projects.filter((p) => p.root && folderExists(p.root));
+    const running = there.flatMap((p) => idsWhere(p.root, ["running"]).map((run) => ({ project: p.id, root: p.root, run })));
+    if (running.length) return running;
+    return there.flatMap((p) => idsWhere(p.root, ["awaiting_human", "pr_open", "blocked", "failed", "done"]).filter((id) => unpriced(p.root, id)).map((run) => ({ project: p.id, root: p.root, run, once: true })));
   };
   const poller = createPoller({ pending, refresh: opts.refresh, tickMs, killMs: opts.killMs, skipMs: opts.skipMs, now: now2 });
   const server = http.createServer((req, res) => {

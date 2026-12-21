@@ -276,6 +276,23 @@ test('board B-21 busy and failed exits recorded and retried', async (t) => {
   assert.ok(calls >= 3, 'neither failure skipped the run');
 });
 
+test('board B-18 a run with no cost summary gets one refresh when nothing is running', async (t) => {
+  const { root } = setup(t);
+  for (const [id, status] of [['w1', 'awaiting_human'], ['p1', 'pr_open'], ['d1', 'done'], ['priced', 'done']]) addRun(root, { id, status });
+  writeSummary(root, 'priced');
+  const calls = [];
+  const refresh = (id) => { calls.push(id); return child(t, LASTS(10)); };
+  const { port } = await boot(t, root, { tickMs: 30, stampMs: 30, refresh });
+  await sleep(250);
+  assert.equal(calls.length, 0, 'no child without a client');
+  const c = sse(t, port, '/api/events');
+  await c.ready;
+  await eventually(() => calls.length >= 3, 8000, 'one look at each unpriced run');
+  await sleep(400);
+  assert.deepEqual(calls, ['d1', 'p1', 'w1'], 'run order, the priced run is left alone, and each run is looked at once');
+  c.close();
+});
+
 test('board B-46 poller per project, one child overall', async (t) => {
   const home = tmp(t, 'home-');
   const saved = process.env.FACTORY_HOME;

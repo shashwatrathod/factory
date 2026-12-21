@@ -1,4 +1,4 @@
-// Refreshes the stored cost summary of running runs while a browser is connected.
+// Refreshes the stored cost summary of running runs (and of other runs that have none) while a browser is connected.
 // The refresh is the bundled CLI in a child process (`cost --run <id> --json`), never a transcript parse in the server.
 // One child is alive at a time across every project; a slow one is killed and its run is skipped for a while.
 import { spawn } from 'node:child_process';
@@ -51,7 +51,7 @@ export function createPoller({ pending, refresh = defaultRefresh, tickMs = 5000,
       live = null;
       if (killed) return;
       const first = (error ? error.message : stderr.split('\n').find((l) => l.trim()) || `exited with code ${code}`).slice(0, 200);
-      if (code === 0 && !error) record(c, 'ok', null);
+      if (code === 0 && !error) record(c, 'ok', null, !!c.once); // a run only listed because it has no summary rests after one look
       else record(c, BUSY.test(first) ? 'busy' : 'failed', first);
     };
     proc.once('error', (e) => finish(null, e));
