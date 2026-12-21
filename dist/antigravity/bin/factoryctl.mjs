@@ -8987,7 +8987,16 @@ function agentModel(payload) {
   const { agent_transcript_path: own, transcript_path: session, agent_id: agent } = payload;
   const file = own || session && agent && path9.join(session.replace(/\.jsonl$/, ""), "subagents", `agent-${agent}.jsonl`);
   if (!file || !fs9.existsSync(file)) return void 0;
-  return fs9.readFileSync(file, "utf8").match(/"model":"(claude-[^"]+)"/)?.[1];
+  const lines2 = fs9.readFileSync(file, "utf8").split("\n");
+  for (let i = lines2.length - 1; i >= 0; i--) {
+    if (!lines2[i].includes('"model":"claude-')) continue;
+    try {
+      const model = JSON.parse(lines2[i]).message?.model;
+      if (typeof model === "string" && model.startsWith("claude-")) return model;
+    } catch {
+    }
+  }
+  return void 0;
 }
 function handleHook(event, payload, harness = "claude") {
   const cwd = payload.cwd && fs9.existsSync(payload.cwd) ? payload.cwd : payload.workspacePaths?.[0] || process.cwd();

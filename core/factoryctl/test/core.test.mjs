@@ -344,6 +344,23 @@ test('unnamed helper agents are not listed, and a finished agent records its mod
   assert.equal(rows[0].model, 'claude-test-1');
 });
 
+test('a finished agent records the model of its last message, not its first', (t) => {
+  const root = repo(t);
+  const run = runs.newRun(root, { task: 'feature', arch: false });
+  const line = (model, extra = '') => JSON.stringify({ type: 'assistant', message: { model, content: [{ type: 'text', text: extra }] } });
+  write(root, 'session/subagents/agent-a1.jsonl', [
+    line('claude-first-1', 'the prompt mentions "model":"claude-prompt-9"'),
+    line('claude-last-2'),
+    line('<synthetic>'),
+    '{"type":"assistant","message":{"model":"claude-half',
+  ].join('\n') + '\n');
+  const send = (event, extra) => handleHook(event, { cwd: root, transcript_path: path.join(root, 'session.jsonl'), ...extra });
+  send('SubagentStart', { agent_id: 'a1', agent_type: 'factory:factory-critic' });
+  send('SubagentStop', { agent_id: 'a1', agent_type: 'factory:factory-critic' });
+  const log = fs.readFileSync(path.join(runs.runDir(root, run.id), 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(agentRows(log)[0].model, 'claude-last-2');
+});
+
 test('run details keep agents and verdicts older than the event window', (t) => {
   const root = repo(t);
   const run = runs.newRun(root, { task: 'feature', arch: false });

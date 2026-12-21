@@ -79,7 +79,17 @@ function agentModel(payload) {
   const { agent_transcript_path: own, transcript_path: session, agent_id: agent } = payload;
   const file = own || (session && agent && path.join(session.replace(/\.jsonl$/, ''), 'subagents', `agent-${agent}.jsonl`));
   if (!file || !fs.existsSync(file)) return undefined;
-  return fs.readFileSync(file, 'utf8').match(/"model":"(claude-[^"]+)"/)?.[1];
+  // The model of the last message that names one: what the agent ran on when it stopped, not what its first
+  // message used. Lines that do not parse (a half-written last line) and synthetic placeholders are skipped.
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"model":"claude-')) continue;
+    try {
+      const model = JSON.parse(lines[i]).message?.model;
+      if (typeof model === 'string' && model.startsWith('claude-')) return model;
+    } catch { /* not a whole JSON line */ }
+  }
+  return undefined;
 }
 
 /** Handles a hook payload from either harness and returns { stdout, stderr, code }. */
