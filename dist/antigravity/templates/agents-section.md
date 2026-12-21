@@ -15,3 +15,4 @@ Rules for any agent working here:
 4. Quote `FACTORY_GATES:` lines exactly. Never summarise a gate result as passing without one.
 5. Never weaken an existing test to make it pass.
 6. Run tests in the factory sandbox, not directly on the host.
+7. Commit as the configured git identity only. Leave out `Co-Authored-By`, `Claude-Session` and "Generated with" lines in commits and PR text; the hook refuses them unless `git.ai_trailers` is `allow`.

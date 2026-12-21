@@ -5,6 +5,7 @@ import { FactoryError, assetDir } from './util.mjs';
 
 export const TIERS = ['revival', 'greenfield', 'oss', 'client-production'];
 const MODES = ['docker', 'host', 'auto'];
+const TRAILERS = ['block', 'allow'];
 const WHEN = /^(always|arch_needed|load_bearing_touched|tier>=(revival|greenfield|oss|client-production)|issue_label:.+)$/;
 
 export const loadDefaults = () =>
@@ -47,6 +48,7 @@ export function validate(cfg) {
   const errors = [];
   if (!TIERS.includes(cfg.tier)) errors.push(`tier must be one of ${TIERS.join(', ')}`);
   if (!MODES.includes(cfg.execution?.mode)) errors.push(`execution.mode must be one of ${MODES.join(', ')}`);
+  if (!TRAILERS.includes(cfg.git?.ai_trailers)) errors.push(`git.ai_trailers must be one of ${TRAILERS.join(', ')}`);
   for (const k of ['review_queue_max', 'max_diff_lines', 'run_timeout_min']) {
     if (!Number.isInteger(cfg.limits?.[k]) || cfg.limits[k] < 0) errors.push(`limits.${k} must be a non-negative integer`);
   }

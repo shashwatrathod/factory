@@ -14,6 +14,7 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `gates.required` | a required gate with no command is `MISCONFIGURED` and stops the run |
 | `gates.fast/full/deep` | which gates each level runs |
 | `sandbox.deps_command` | installs dependencies, with network, into `sandbox.cache_paths` |
+| `git.ai_trailers` | `block` (default) refuses a `git commit` or `gh pr create|edit` whose text has a `Co-Authored-By: Claude`, `Claude-Session:` or "Generated with Claude Code" line; `allow` lets them through |
 | `limits.review_queue_max` | refuse new work when this many PRs wait |
 | `limits.max_diff_lines` | non-test changed lines per slice (per run when it has one slice); each slice is counted from the commit where the previous one ended |
 | `stop_conditions` | any of the five in the defaults; remove one to turn it off |

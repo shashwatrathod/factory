@@ -11,6 +11,8 @@ execution:
   mode: docker    # docker | host | auto
   network_during_tests: false
   enforce: false  # block bare host invocations of gate commands
+git:
+  ai_trailers: block   # block | allow: refuse commits and PR text that carry a Claude trailer or footer
 limits:
   review_queue_max: 3
   max_diff_lines: 400

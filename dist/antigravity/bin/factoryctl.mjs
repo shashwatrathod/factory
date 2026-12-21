@@ -7471,6 +7471,7 @@ import fs2 from "node:fs";
 import path2 from "node:path";
 var TIERS = ["revival", "greenfield", "oss", "client-production"];
 var MODES = ["docker", "host", "auto"];
+var TRAILERS = ["block", "allow"];
 var WHEN = /^(always|arch_needed|load_bearing_touched|tier>=(revival|greenfield|oss|client-production)|issue_label:.+)$/;
 var loadDefaults = () => import_yaml.default.parse(fs2.readFileSync(path2.join(assetDir("templates"), "factory.default.yaml"), "utf8"));
 var isObject = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -7500,6 +7501,7 @@ function validate(cfg) {
   const errors = [];
   if (!TIERS.includes(cfg.tier)) errors.push(`tier must be one of ${TIERS.join(", ")}`);
   if (!MODES.includes(cfg.execution?.mode)) errors.push(`execution.mode must be one of ${MODES.join(", ")}`);
+  if (!TRAILERS.includes(cfg.git?.ai_trailers)) errors.push(`git.ai_trailers must be one of ${TRAILERS.join(", ")}`);
   for (const k of ["review_queue_max", "max_diff_lines", "run_timeout_min"]) {
     if (!Number.isInteger(cfg.limits?.[k]) || cfg.limits[k] < 0) errors.push(`limits.${k} must be a non-negative integer`);
   }
@@ -8968,6 +8970,10 @@ function guardCommand(command, { cwd } = {}) {
   }
   return null;
 }
+function aiTrailer(command) {
+  if (!/\bgit\b[^\n]*\bcommit\b|\bgh\s+pr\s+(create|edit)\b/.test(command)) return false;
+  return /(^|\n)[ \t>"']*(co-authored-by:[^\n]*\b(claude|anthropic)\b|claude-session:)/i.test(command) || /generated with \[?claude code/i.test(command);
+}
 function humanDecision(command) {
   if (!/factoryctl/.test(command)) return null;
   if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return "approve this gate";
@@ -9021,6 +9027,7 @@ function handleHook(event, payload, harness = "claude") {
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
       const cfg = loadConfig(root);
+      if (cfg.git?.ai_trailers !== "allow" && aiTrailer(command)) reason = "commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)";
       const gateCommands = Object.values(cfg.gates.commands || {}).filter(Boolean);
       if (cfg.execution.enforce && cfg.execution.mode !== "host" && !command.includes("factoryctl") && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = "run tests in the sandbox: factoryctl sandbox exec -- <command>";

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { loadConfig } from '../lib/config.mjs';
 import * as runs from '../lib/run.mjs';
-import { guardCommand, guardPath, handleHook } from '../lib/hook.mjs';
+import { guardCommand, guardPath, handleHook, aiTrailer } from '../lib/hook.mjs';
 import { runGates, revertCheck, recordVerdict } from '../lib/quality.mjs';
 import { claim, reviseLocal } from '../lib/claim.mjs';
 import { markdown } from '../dashboard/markdown.js';
@@ -359,6 +359,21 @@ test('a finished agent records the model of its last message, not its first', (t
   send('SubagentStop', { agent_id: 'a1', agent_type: 'factory:factory-critic' });
   const log = fs.readFileSync(path.join(runs.runDir(root, run.id), 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(agentRows(log)[0].model, 'claude-last-2');
+});
+
+test('a commit or PR text with a Claude trailer is refused unless git.ai_trailers is allow', (t) => {
+  const msg = 'git commit -q -m "Add the thing\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"';
+  const footer = 'gh pr create --title x --body "text\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"';
+  const session = "git commit -m 'x\nClaude-Session: https://claude.ai/code/session_1'";
+  for (const c of [msg, footer, session]) assert.equal(aiTrailer(c), true, c);
+  for (const c of ['git commit -m "Add the thing"', 'git log --format=%B | grep -ci "co-authored-by: claude"', 'gh pr create --title x --body-file body.md', 'git commit -m "Co-Authored-By: Dana <d@example.com>"', 'echo "Co-Authored-By: Claude"']) assert.equal(aiTrailer(c), false, c);
+  const ask = (root, command) => handleHook('PreToolUse', { cwd: root, tool_name: 'Bash', tool_input: { command } });
+  const blocking = repo(t);
+  assert.match(ask(blocking, msg).stderr + ask(blocking, msg).stdout, /attributed to the human only/);
+  assert.equal(ask(blocking, 'git commit -q -m "Add the thing"').code, 0);
+  const allowing = repo(t, 'git: { ai_trailers: allow }\n');
+  assert.doesNotMatch(ask(allowing, msg).stderr + ask(allowing, msg).stdout, /attributed to the human only/);
+  assert.throws(() => loadConfig(repo(t, 'git: { ai_trailers: maybe }\n')), /git.ai_trailers must be one of block, allow/);
 });
 
 test('run details keep agents and verdicts older than the event window', (t) => {

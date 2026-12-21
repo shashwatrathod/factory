@@ -54,6 +54,15 @@ export function guardCommand(command, { cwd } = {}) {
   return null;
 }
 
+/**
+ * True when a `git commit` or `gh pr create|edit` command carries a Claude trailer or footer in its text: a
+ * `Co-Authored-By: Claude` or `Claude-Session:` line, or a "Generated with Claude Code" footer.
+ */
+export function aiTrailer(command) {
+  if (!/\bgit\b[^\n]*\bcommit\b|\bgh\s+pr\s+(create|edit)\b/.test(command)) return false;
+  return /(^|\n)[ \t>"']*(co-authored-by:[^\n]*\b(claude|anthropic)\b|claude-session:)/i.test(command) || /generated with \[?claude code/i.test(command);
+}
+
 /** Commands that record a human's decision. */
 export function humanDecision(command) {
   if (!/factoryctl/.test(command)) return null;
@@ -116,6 +125,7 @@ export function handleHook(event, payload, harness = 'claude') {
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
       const cfg = loadConfig(root);
+      if (cfg.git?.ai_trailers !== 'allow' && aiTrailer(command)) reason = 'commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)';
       const gateCommands = Object.values(cfg.gates.commands || {}).filter(Boolean);
       if (cfg.execution.enforce && cfg.execution.mode !== 'host' && !command.includes('factoryctl') && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = 'run tests in the sandbox: factoryctl sandbox exec -- <command>';
