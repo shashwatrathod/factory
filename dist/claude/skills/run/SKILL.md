@@ -57,6 +57,9 @@ Spawn agents with the Agent tool (`subagent_type` as named, `model` from `run ne
 contain: the task, the run directory, the worktree path, the slice, any human feedback, and the exact
 factoryctl command written out in full (`node "${CLAUDE_PLUGIN_ROOT}/bin/factoryctl.mjs"`).
 
+Start every agent prompt with the line `FACTORY_RUN=<run id>` (the id `run new` printed). The factory's
+hooks use it to record each agent's work, time and cost on the right run when several runs are active.
+
 Do not do a stage agent's work yourself, and never tell the verifier or critic what the implementer did.
 
 ## Finish

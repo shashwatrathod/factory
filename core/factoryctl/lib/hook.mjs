@@ -3,6 +3,7 @@ import path from 'node:path';
 import { git, repoRoot } from './util.mjs';
 import { configPath, loadConfig } from './config.mjs';
 import { addEvent, currentId, loadRun } from './run.mjs';
+import { noteSpawn, resolveRun, spawnRun } from './attribution.mjs';
 
 const PROTECTED = ['docs/factory/CHARTER.md', '.factory/factory.yaml', '.factory/current'];
 const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
@@ -114,7 +115,13 @@ export function handleHook(event, payload, harness = 'claude') {
   const input = payload.tool_input || payload.toolCall?.args || {};
   const command = input.command || input.CommandLine;
   const file = input.file_path || input.notebook_path || input.TargetFile || input.AbsolutePath || input.path;
-  const id = currentId(root);
+  // The run this event belongs to: the one it names (a marker in an agent's prompt, `--run`, the agent's id, a
+  // worktree path), else the current run as before.
+  const spawning = /^(Agent|Task)$/.test(tool || '');
+  const named = spawning
+    ? (event === 'PreToolUse' ? noteSpawn(root, { session: payload.session_id, type: input.subagent_type, prompt: input.prompt }) : spawnRun(root, input.prompt))
+    : null;
+  const id = named || resolveRun(root, event, payload, { command, file, cwd: payload.cwd }) || currentId(root);
   let run = null;
   try { if (id) run = loadRun(root, id); } catch { /* stale pointer */ }
 

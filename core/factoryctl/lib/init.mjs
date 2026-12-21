@@ -205,7 +205,7 @@ export function write(root, answers = {}) {
   createOrPropose(root, 'docs/factory/decisions/.gitkeep', '', report);
   upsertBlock(root, 'AGENTS.md', fill(template('agents-section.md'), { tier }), report);
   if (!/^@AGENTS\.md$/m.test(read(root, 'CLAUDE.md'))) appendLines(root, 'CLAUDE.md', ['@AGENTS.md'], report);
-  appendLines(root, '.gitignore', ['.factory/runs/', '.factory/worktrees/', '.factory/cache/', '.factory/current', '.factory/dashboard.json', '.factory/ledger.jsonl'], report);
+  appendLines(root, '.gitignore', ['.factory/runs/', '.factory/worktrees/', '.factory/cache/', '.factory/current', '.factory/dashboard.json', '.factory/ledger.jsonl', '.factory/spawns.jsonl', '.factory/agents.jsonl'], report);
   claudeSettings(root, report);
 
   if (answers.unattended) {

@@ -6,3 +6,5 @@ node_modules/
 .factory/current
 .factory/dashboard.json
 .factory/ledger.jsonl
+.factory/spawns.jsonl
+.factory/agents.jsonl
