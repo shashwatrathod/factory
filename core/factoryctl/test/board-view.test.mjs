@@ -930,3 +930,17 @@ test('board B-22 the All projects view is never drawn into a project that appear
   assert.ok(!els.cols.innerHTML.includes('overview'), `the overview was drawn into the project's area: ${els.cols.innerHTML.slice(0, 80)}`);
   assert.equal(els.cols.className, 'board');
 });
+
+test('board B-22 a card shows its active time, which ticks only while the task is active or waiting', async () => {
+  const wall = { started: '2026-12-01T09:00:00.000Z', ended: '2026-12-06T10:00:00.000Z' };
+  const html = (c, serverNow = '2026-12-07T09:00:00.000Z') => renderBoard(board({ server_now: serverNow, cards: [card({ ...wall, ...c })] }));
+  const done = html({ status: 'done', state: 'done', active_ms: 125 * 60000 });
+  assert.ok(done.includes('2h 05m') && !/120h|121h|\d{3}h/.test(done), 'a finished task shows active time, not days of wall time');
+  assert.ok(!done.includes('data-base'), 'a finished task does not tick');
+  const live = html({ status: 'running', state: 'active', active_ms: 90 * 60000 });
+  assert.match(live, /class="time" data-base="5400000" data-at="\d+"[^>]*>1h 30m</);
+  const pr = html({ status: 'pr_open', state: 'pr', active_ms: 30 * 60000 });
+  assert.ok(pr.includes('30m 00s') && !pr.includes('data-base'), 'a task waiting for PR review holds still');
+  const old = html({ status: 'running', state: 'active' });
+  assert.ok(old.includes('data-since'), 'a card without active_ms keeps the wall-clock behaviour');
+});

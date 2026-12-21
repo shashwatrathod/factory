@@ -9741,7 +9741,10 @@ function cardParts(f, now2) {
     needs,
     cost,
     cost_refresh,
-    status_line
+    status_line,
+    // Time the task was worked on or waiting on a person: agent time plus approval waits, so a pause (a usage limit,
+    // a night) does not count. Wall time is `ended - started`.
+    active_ms: unionMs(agents, [], now2) + waitingMs(approvals, now2)
   };
   return { card, rounds, agents };
 }

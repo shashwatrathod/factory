@@ -54,6 +54,14 @@ function costHtml(cost, refresh) {
 }
 
 function timeHtml(c, now) {
+  const tip = 'time agents worked plus time waiting on you; pauses are not counted';
+  if (typeof c.active_ms === 'number') {
+    if (c.state === 'done') return `<span class="time" title="${tip}">${duration(c.active_ms)}</span>`;
+    if (!c.started) return '';
+    // Active and waiting tasks keep counting from the server's clock; the others hold still.
+    if (['active', 'waiting'].includes(c.state)) return `<span class="time" data-base="${c.active_ms}" data-at="${now}" title="${tip}">${duration(c.active_ms)}</span>`;
+    return `<span class="time" title="${tip}">${duration(c.active_ms)}</span>`;
+  }
   if (c.state === 'done') return c.ended && c.started ? `<span class="time">${duration(ms(c.ended) - ms(c.started))}</span>` : '';
   if (!['active', 'waiting', 'pr'].includes(c.state) || !c.started) return '';
   return `<span class="time" data-since="${esc(c.started)}">${duration(now - ms(c.started))}</span>`;
@@ -367,6 +375,7 @@ function mountProject(apiBase) {
   // Timers tick locally from the server's clock; only the data moves on a refetch.
   const tick = setInterval(() => {
     for (const el of document.querySelectorAll('[data-since]')) el.textContent = duration(Date.now() + offset - ms(el.dataset.since));
+    for (const el of document.querySelectorAll('[data-base]')) el.textContent = duration(Number(el.dataset.base) + Date.now() + offset - Number(el.dataset.at));
   }, 1000);
   ctl.start();
   return () => {

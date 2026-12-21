@@ -1,7 +1,7 @@
 // The board's logic: columns, placement, rounds, chips, liveness, the live line and the card.
 // Pure functions, no dependencies, no node: imports. `now` is always passed in (a Date or an ISO string).
 // They take parsed run data and return plain objects; escaping is the renderer's job.
-import { ms } from './economics-model.js';
+import { ms, unionMs, waitingMs } from './economics-model.js';
 
 const FAST = ['triage', 'spec', 'implement', 'revise'];
 const TEN_MIN = 600000;
@@ -199,6 +199,9 @@ export function cardParts(f, now) {
     state: STATE[run.status] || 'waiting', live: liveOf(agents, events, { status: run.status, stage, now }),
     chips: rounds.map(({ ts, ...chips }) => chips), started: run.created, ended: run.status === 'done' ? (run.ended ?? run.updated ?? null) : null,
     needs, cost, cost_refresh, status_line,
+    // Time the task was worked on or waiting on a person: agent time plus approval waits, so a pause (a usage limit,
+    // a night) does not count. Wall time is `ended - started`.
+    active_ms: unionMs(agents, [], now) + waitingMs(approvals, now),
   };
   return { card, rounds, agents };
 }

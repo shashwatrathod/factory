@@ -219,7 +219,7 @@ test('board B-10 /api/board shape and token', async (t) => {
   assert.deepEqual(board.ledger, runs.body.ledger);
   assert.deepEqual(board.ledger, { runs: 2, usd: 1.75 });
 
-  const keys = ['chips', 'column', 'cost', 'cost_refresh', 'ended', 'id', 'issue', 'live', 'needs', 'revision', 'round', 'slice', 'slices', 'stage', 'started', 'state', 'status', 'status_line', 'title'];
+  const keys = ['active_ms', 'chips', 'column', 'cost', 'cost_refresh', 'ended', 'id', 'issue', 'live', 'needs', 'revision', 'round', 'slice', 'slices', 'stage', 'started', 'state', 'status', 'status_line', 'title'];
   const a = cardOf(board, 'a');
   assert.deepEqual(Object.keys(a).sort(), keys);
   assert.equal(a.title, `${'x'.repeat(59)}…`);

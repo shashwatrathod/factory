@@ -243,3 +243,21 @@ test('board B-08 liveness boundaries and live line', () => {
   }
   assert.equal(card(run('done', [stage('implement', 'ok')]), noAgents, new Date(t0('10:04:30'))).live.mode, 'stage');
 });
+
+test('a card counts agent time and time waiting on a person, not a pause in between', () => {
+  const day = (d, hms) => `2026-12-${String(d).padStart(2, '0')}T${hms}.000Z`;
+  const cols = buildColumns(loadDefaults(), [], []);
+  const events = [
+    ev(day(1, '10:00:00'), 'hook.SubagentStart', { agent: 'factory:factory-implementer', agent_id: 'a1' }, { session: 'S' }),
+    ev(day(1, '10:10:00'), 'hook.SubagentStop', { agent: 'factory:factory-implementer', agent_id: 'a1' }, { session: 'S' }),
+    // five days pass (a usage limit), then a second agent works for twenty minutes
+    ev(day(6, '10:00:00'), 'hook.SubagentStart', { agent: 'factory:factory-verifier', agent_id: 'a2' }, { session: 'S' }),
+    ev(day(6, '10:20:00'), 'hook.SubagentStop', { agent: 'factory:factory-verifier', agent_id: 'a2' }, { session: 'S' }),
+  ];
+  const run = { id: 'r', task: 'x', status: 'pr_open', created: day(1, '09:00:00'), slice: 1, slices: 1, stages: [stage('implement', 'ok'), stage('verify', 'ok')] };
+  const approvals = [{ name: 'spec', status: 'approved', requested: day(1, '09:30:00'), decided: day(1, '09:32:00') }];
+  const card = buildCard({ run, events, approvals, gates: [], columns: cols, cost: null, status_line: null, timeoutMin: 90 }, new Date(day(7, '09:00:00')));
+  assert.equal(card.active_ms, (10 + 20 + 2) * 60000, 'ten and twenty minutes of agents plus two waiting on a person');
+  assert.ok(Date.parse(day(7, '09:00:00')) - Date.parse(card.started) > 5 * 86400000, 'the wall time is far longer');
+  assert.equal(buildCard({ run, events: [], approvals: [], gates: [], columns: cols, cost: null, status_line: null, timeoutMin: 90 }, new Date(day(7, '09:00:00'))).active_ms, 0, 'no agents and no waits is zero');
+});
