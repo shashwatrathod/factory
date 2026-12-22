@@ -1,21 +1,23 @@
 /** Model prices in USD per million tokens. This is the only file that holds prices. */
-export const AS_OF = '2026-11-03';
+export const AS_OF = '2026-12-22';
 export const KINDS = ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'];
 export const LONG_PROMPT_OVER = 100000;
-export const FAST_DOUBLED = ['claude-opus-5-5', 'claude-fable-5-2'];
+export const FAST_DOUBLED = ['claude-opus-5-6', 'claude-opus-5-5','claude-fable-5-2'];
 
 const P = (input, output, cache_read, cache_read_assumed = false) => ({ input, output, cache_read, cache_read_assumed });
 const OPUS_5 = P(5, 25, 0.5);
 const FABLE_OLD = P(10, 50, 0.25);
 
 export const DEFAULT_PRICES = {
+  'claude-opus-5-6': P(4, 20, 0.2),
+  'claude-sonnet-5-6': P(2, 10, 0.1),
   'claude-opus-5-5': P(4, 20, 0.2),
   'claude-sonnet-5-5': P(2, 10, 0.1),
   'claude-haiku-5-5': P(0.1, 0.5, 0.01, true),
   'claude-fable-5-2': P(8, 40, 0.2),
   'claude-mythos-5-2': P(8, 40, 0.2),
   'claude-fable-5-1': FABLE_OLD,
-  'claude-fable-5': FABLE_OLD,
+  'claude-fable-5': P(10, 50, 1),
   'claude-mythos-5-1': FABLE_OLD,
   'claude-opus-5': OPUS_5,
   'claude-opus-4-8': OPUS_5,

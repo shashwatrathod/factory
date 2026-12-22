@@ -69,7 +69,7 @@ test('B-45 factoryctl cost output and json', (t) => {
   assert.equal(lines[0], 'run run-basic (running)');
   assert.equal(lines[1], 'coverage: full  transcripts: 3  messages: 6  malformed lines skipped: 1');
   assert.equal(lines[2], 'tokens: input 7600, output 1170, cache read 35000, cache write 5m 3000, cache write 1h 4000');
-  assert.equal(lines[3], 'cost: $0.0550  (prices as of 2026-11-03)');
+  assert.equal(lines[3], 'cost: $0.0550  (prices as of 2026-12-22)');
   for (const want of ['by stage:', '  triage  2 messages  $0.0216', '  spec  2 messages  $0.0289', '  unattributed  2 messages  $0.0045', 'by agent:', '  orchestrator  4 messages  $0.0350', 'by model:', '  claude-haiku-5-5  1 messages  $0.0006',
     'assumed: claude-haiku-5-5 cache_read rate is assumed (0.1x input)', 'refresh: updated']) assert.ok(lines.includes(want), `${want}\n${res.out}`);
   assert.ok(!res.out.includes('problems:'));
@@ -173,7 +173,7 @@ test('B-50 factoryctl report text and json', (t) => {
   const res = cli(fx, 'report');
   assert.equal(res.code, 0, res.err);
   const lines = res.out.trimEnd().split('\n');
-  assert.equal(lines[0], 'cost report (prices as of 2026-11-03)');
+  assert.equal(lines[0], 'cost report (prices as of 2026-12-22)');
   assert.deepEqual(lines.slice(1, 4), [
     'r-live  running  full  1 messages  $0.0030  task of r-live',
     'r-block  blocked  full  1 messages  $0.0030  task of r-block',
@@ -223,7 +223,7 @@ test('B-53 report --reprice recomputes, the default stays frozen', (t) => {
   refreshAll(fx, fx.id);
   settleLedger(fx.root, { claudeDir: fx.claudeDir });
   // the line was frozen on an earlier price date than today's table
-  fs.writeFileSync(ledgerPath(fx.root), read(ledgerPath(fx.root)).replace('"as_of":"2026-11-03"', '"as_of":"2026-10-01"'));
+  fs.writeFileSync(ledgerPath(fx.root), read(ledgerPath(fx.root)).replace('"as_of":"2026-12-22"', '"as_of":"2026-10-01"'));
   const yaml = path.join(fx.root, '.factory', 'factory.yaml');
   fs.appendFileSync(yaml, 'pricing:\n  models:\n    claude-opus-5-5: { input: 10 }\n');
   const ledger = read(ledgerPath(fx.root));
@@ -237,9 +237,27 @@ test('B-53 report --reprice recomputes, the default stays frozen', (t) => {
   assert.ok(!('repriced' in re.runs[0]));
   assert.deepEqual(Object.keys(re.runs[0]), ['run', 'task', 'status', 'settled', 'created', 'coverage', 'messages', 'usd', 'unpriced', 'as_of']);
   assert.equal(re.runs[0].usd, 0.4958); // opus: 0.2304 doubled for fast, haiku long bucket: 0.035
-  assert.equal(re.runs[0].as_of, '2026-11-03');
+  assert.equal(re.runs[0].as_of, '2026-12-22');
   assert.equal(re.totals.usd, 0.4958);
-  assert.match(cli(fx, 'report', '--reprice').out, /^cost report \(prices as of 2026-11-03, repriced\)/);
+  assert.match(cli(fx, 'report', '--reprice').out, /^cost report \(prices as of 2026-12-22, repriced\)/);
+  assert.equal(read(ledgerPath(fx.root)), ledger);
+});
+
+test('report --reprice prices a frozen unpriced 5-6 line', (t) => {
+  const fx = setup(t, 'pricing:\n  models:\n    claude-sonnet-5-6: { input: "x" }\n');
+  addRun(fx.root, { id: 'r-56', status: 'done', events: [hook(at('10:05:00'), 'Stop', 'S1')] });
+  transcript(fx.claudeDir, '-proj/S1.jsonl', [msg('m', at('10:00:10'), 'claude-sonnet-5-6', [1000, 100])]);
+  refreshAll(fx, 'r-56');
+  settleLedger(fx.root, { claudeDir: fx.claudeDir });
+  fs.writeFileSync(path.join(fx.root, '.factory', 'factory.yaml'), 'execution: { mode: host }\n');
+  const ledger = read(ledgerPath(fx.root));
+  const frozen = json(cli(fx, 'report', '--json'));
+  assert.equal(frozen.runs[0].usd, null);
+  assert.deepEqual(frozen.runs[0].unpriced, ['claude-sonnet-5-6']);
+  const re = json(cli(fx, 'report', '--json', '--reprice'));
+  assert.equal(re.runs[0].usd, 0.003);
+  assert.deepEqual(re.runs[0].unpriced, []);
+  assert.equal(re.runs[0].as_of, '2026-12-22');
   assert.equal(read(ledgerPath(fx.root)), ledger);
 });
 
@@ -261,7 +279,7 @@ test('B-54 report with nothing recorded', (t) => {
   const fx = setup(t);
   const text = cli(fx, 'report');
   assert.equal(text.code, 0, text.err);
-  assert.match(text.out, /^cost report \(prices as of 2026-11-03\)\nno runs recorded yet\n$/);
+  assert.match(text.out, /^cost report \(prices as of 2026-12-22\)\nno runs recorded yet\n$/);
   const j = json(cli(fx, 'report', '--json'));
   assert.deepEqual(j.runs, []);
   assert.equal(j.totals.runs, 0);

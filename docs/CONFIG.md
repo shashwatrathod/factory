@@ -97,7 +97,7 @@ pricing:
 
 - An override merges field by field over the built-in entry. A model that is not built in needs `input`, `output` and `cache_read`.
 - Cache writes are derived from `input` (5 minute writes cost 1.25 times, 1 hour writes 2 times) unless you list `cache_write_5m` or `cache_write_1h`.
-- A message with `speed: fast` has all five rates doubled for `claude-opus-5-5` and `claude-fable-5-2` only.
+- A message with `speed: fast` has all five rates doubled for `claude-opus-5-6`, `claude-opus-5-5` and `claude-fable-5-2` only.
 - `claude-haiku-5-5` has fixed higher rates for a message whose prompt (input, cache read and cache writes) is over 100000 tokens. They cannot be overridden.
 - `pricing` is not checked when the config loads. A bad entry makes that model unpriced (its tokens still count, its cost does not) and is listed under `problems:` by `cost` and `report`, and as a warning by `doctor`.
 - A new price applies to stored records on the next refresh. Ledger lines keep the price they were settled with; `report --reprice` recomputes them for display.

@@ -201,6 +201,39 @@ test('B-19 fx-unknown-model gives null usd and is listed', (t) => {
   assert.equal(s.by_model['claude-future-9'].messages, 1);
 });
 
+/** One run with a standard-speed message from each 5-6 model. */
+function fxFiveSix(t, yaml = '') {
+  const { root, claudeDir } = setup(t, yaml);
+  const id = 'run-5-6';
+  addRun(root, { id, events: [hook(at('10:05:00'), 'Stop', 'S1')] });
+  const tokens = [1000, 500, 2000, 4000, 8000];
+  transcript(claudeDir, '-proj/S1.jsonl', [msg('o', at('10:00:10'), 'claude-opus-5-6', tokens), msg('s', at('10:00:20'), 'claude-sonnet-5-6', tokens)]);
+  return { root, claudeDir, id };
+}
+
+test('opus-5-6 and sonnet-5-6 usage is priced in the run summary', (t) => {
+  const fx = fxFiveSix(t);
+  refresh(fx);
+  const s = readSummary(fx.root, fx.id);
+  assert.equal(s.by_model['claude-opus-5-6'].usd, 0.0984);
+  assert.equal(s.by_model['claude-sonnet-5-6'].usd, 0.0492);
+  assert.equal(s.usd, 0.1476);
+  assert.deepEqual(s.unpriced, []);
+  assert.equal(s.as_of, '2026-12-22');
+});
+
+test('a stored unpriced 5-6 run is priced on the next refresh', (t) => {
+  const fx = fxFiveSix(t, 'pricing:\n  models:\n    claude-sonnet-5-6: { input: "x" }\n');
+  refresh(fx);
+  assert.deepEqual(readSummary(fx.root, fx.id).unpriced, ['claude-sonnet-5-6']);
+  fs.writeFileSync(path.join(fx.root, '.factory', 'factory.yaml'), 'execution: { mode: host }\n');
+  assert.equal(refresh(fx).bytes_read, 0);
+  const s = readSummary(fx.root, fx.id);
+  assert.equal(s.usd, 0.1476);
+  assert.deepEqual(s.unpriced, []);
+  assert.equal(s.as_of, '2026-12-22');
+});
+
 test('B-20 fx-no-transcripts gives coverage none and usd null', (t) => {
   const fx = fxNoTranscripts(t);
   const res = refresh(fx);
@@ -242,7 +275,7 @@ test('B-22 file shapes and consistent sums', (t) => {
   assert.deepEqual(Object.keys(s), ['version', 'run', 'generated', 'as_of', 'coverage', 'transcripts', 'sessions_missing', 'agents_missing', 'messages', 'skipped_lines', 'tokens', 'usd', 'unpriced', 'assumed', 'problems', 'by_stage', 'by_agent', 'by_model', 'models']);
   assert.equal(s.version, 1);
   assert.equal(s.run, fx.id);
-  assert.equal(s.as_of, '2026-11-03');
+  assert.equal(s.as_of, '2026-12-22');
   assert.deepEqual(s.tokens, { input: 7600, output: 1170, cache_read: 35000, cache_write_5m: 3000, cache_write_1h: 4000 });
   assert.equal(s.skipped_lines.malformed, 1);
   assert.equal(s.usd, 0.05496);

@@ -7929,21 +7929,23 @@ import path4 from "node:path";
 import crypto2 from "node:crypto";
 
 // core/factoryctl/lib/pricing.mjs
-var AS_OF = "2026-11-03";
+var AS_OF = "2026-12-22";
 var KINDS = ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"];
 var LONG_PROMPT_OVER = 1e5;
-var FAST_DOUBLED = ["claude-opus-5-5", "claude-fable-5-2"];
+var FAST_DOUBLED = ["claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2"];
 var P = (input, output, cache_read, cache_read_assumed = false) => ({ input, output, cache_read, cache_read_assumed });
 var OPUS_5 = P(5, 25, 0.5);
 var FABLE_OLD = P(10, 50, 0.25);
 var DEFAULT_PRICES = {
+  "claude-opus-5-6": P(4, 20, 0.2),
+  "claude-sonnet-5-6": P(2, 10, 0.1),
   "claude-opus-5-5": P(4, 20, 0.2),
   "claude-sonnet-5-5": P(2, 10, 0.1),
   "claude-haiku-5-5": P(0.1, 0.5, 0.01, true),
   "claude-fable-5-2": P(8, 40, 0.2),
   "claude-mythos-5-2": P(8, 40, 0.2),
   "claude-fable-5-1": FABLE_OLD,
-  "claude-fable-5": FABLE_OLD,
+  "claude-fable-5": P(10, 50, 1),
   "claude-mythos-5-1": FABLE_OLD,
   "claude-opus-5": OPUS_5,
   "claude-opus-4-8": OPUS_5,
