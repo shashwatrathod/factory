@@ -49,6 +49,13 @@ button.pri { background: var(--accent); border-color: var(--accent); color: var(
 .count { color: var(--muted); font-weight: 400; }
 .col.dimmed { opacity: .55; border: 1px dashed var(--idle); }
 .older { color: var(--muted); font-size: 12px; margin: 4px 2px; }
+.older-run { padding: 3px 8px; }
+.task { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pipeline { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; padding: 0; list-style: none; }
+.pipeline li { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+.pipeline li.s-running, .pipeline li.s-gated { border-color: var(--accent); }
+.pipeline li.s-failed { border-color: var(--bad); }
+.pipeline li.s-skipped, .pipeline li.s-pending { border-style: dashed; color: var(--muted); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; overflow-wrap: anywhere; }
 .card.waiting, .card.pr { border-left: 3px solid var(--wait); }
 .card.blocked, .card.failed { border-left: 3px solid var(--bad); }

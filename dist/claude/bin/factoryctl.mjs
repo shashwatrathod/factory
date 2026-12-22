@@ -9683,8 +9683,8 @@ var modelFor = (stage, cfg) => stage.model || (stage.agent ? cfg?.models?.[stage
 var roleOf = (name) => String(name || "").replace(/^.*:/, "").replace(/^factory-/, "");
 var label = (id) => id === "pr" ? "PR review" : id.charAt(0).toUpperCase() + id.slice(1);
 var titleOf = (task) => {
-  const first = String(task ?? "").split("\n")[0].trim();
-  return first.length > 60 ? `${first.slice(0, 59)}\u2026` : first;
+  const chars = Array.from(String(task ?? "").split("\n")[0].trim());
+  return chars.length > 60 ? `${chars.slice(0, 59).join("")}\u2026` : chars.join("");
 };
 function buildColumns(cfg, runs = [], cards = []) {
   const cols = [];
@@ -10485,9 +10485,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const list = opts.list || (central ? registry.list : () => [{ id: only, name: path16.basename(root), root }]);
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Map();
-  const classic = ["index.html", "app.js", "markdown.js", "styles.css"];
-  const modules = ["summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js"];
-  const files = central ? modules : [...classic, ...modules];
+  const files = ["markdown.js", "summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js"];
   const missing = { error: "not found" };
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {

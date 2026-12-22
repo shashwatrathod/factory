@@ -114,8 +114,7 @@ test('board B-22 renderBoard content', () => {
   assert.ok(renderBoard(board({ hidden_done: 1 }), { apiBase: '/api', token: 't' }).includes('1 older run hidden'));
   assert.ok(html.includes('demo'));
   assert.ok(html.includes('review queue 1/3'));
-  assert.ok(html.includes('href="index.html?t=tok"') && html.includes('Classic view'));
-  assert.ok(!renderBoard(b, { apiBase: CENTRAL, token: 'tok' }).includes('Classic view'));
+  assert.ok(!html.includes('index.html') && !html.includes('Classic view'));
   assert.ok(!renderBoard(board({ review_queue_max: null }), { apiBase: '/api', token: 't' }).includes('review queue'));
 
   // An empty board shows a message; an error and unreadable runs show banners.
@@ -180,7 +179,7 @@ test('board B-23 board escapes inserted text', () => {
   assert.ok(!/href="javascript/i.test(html));
   assert.ok(html.includes('javascript:alert(1)'), 'the url is shown as text');
   const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-  for (const h of hrefs) assert.ok(h.startsWith('https://') || h.startsWith('index.html?t='), h);
+  for (const h of hrefs) assert.ok(h.startsWith('https://'), h);
   assert.ok(!html.includes('target="_blank"'), 'no link was made for the hostile url');
 });
 

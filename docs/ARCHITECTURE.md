@@ -38,9 +38,9 @@ evidence, so what matters survives the machine.
 
 ## Dashboard
 
-`factoryctl dashboard` serves one repository: the board at `/`, the classic page at `/index.html`, the API at `/api/...`.
+`factoryctl dashboard` serves one repository: the board at `/`, the API at `/api/...`.
 `factoryctl dashboard --all` serves every repository in `~/.factory/projects.json`: the same board, each project's API under
-`/api/p/<id>/...`, `/api/projects` for the list and `/api/events` for the All projects stream; it serves no classic file. The
+`/api/p/<id>/...`, `/api/projects` for the list and `/api/events` for the All projects stream. Both serve the same page files. The
 page (`board.js`) loads `/api/projects`, draws the top bar (`nav.js`), and keeps one view mounted for the hash: a project
 board on `/api/p/<id>` or the All projects view (`projects.js`). Switching stops the old view's stream, timers and drawer first.
 Data stays in each project; the server only reads the registry and each project's own run files.

@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +15,7 @@ import { addRun, appendEvents, costPath, ev, fxBasic, hook, patchRun, runPath } 
 const DASH = fileURLToPath(new URL('../dashboard/', import.meta.url));
 const DIST = fileURLToPath(new URL('../../../dist/', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const CLASSIC = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
+const REMOVED = ['index.html', 'app.js', 'styles.css'];
 
 async function boot(t, root, token, opts) {
   const { server } = createServer(root, token, opts);
@@ -40,7 +39,8 @@ async function walk(base, files) {
 
 test('board B-04 every dashboard file is served and copied to dist', async (t) => {
   const files = fs.readdirSync(DASH).filter((f) => TYPES[path.extname(f)]).sort();
-  for (const name of [...CLASSIC, 'summary.js']) assert.ok(files.includes(name), `${name} exists`);
+  for (const name of ['markdown.js', 'summary.js']) assert.ok(files.includes(name), `${name} exists`);
+  for (const name of REMOVED) assert.ok(!files.includes(name), `${name} is removed`);
 
   const { root } = setup(t);
   const single = await boot(t, root, 'tok');
@@ -58,14 +58,20 @@ test('board B-04 every dashboard file is served and copied to dist', async (t) =
     assert.deepEqual(await res.json(), { error: 'not found' }, bad);
   }
 
-  // Central mode: the four classic files are the only 404s.
+  // Central mode serves the same files; the removed ones are 404 in both modes.
   const home = tmp(t, 'home-');
   const saved = process.env.FACTORY_HOME;
   process.env.FACTORY_HOME = home;
   t.after(() => { if (saved === undefined) delete process.env.FACTORY_HOME; else process.env.FACTORY_HOME = saved; });
   const central = await boot(t, null, 'tok', { central: true });
-  assert.deepEqual((await walk(central, files)).sort(), [...CLASSIC].sort());
-  for (const name of CLASSIC) assert.deepEqual(await (await fetch(`${central}/${name}`)).json(), { error: 'not found' }, name);
+  assert.deepEqual(await walk(central, files), []);
+  for (const base of [single, central]) {
+    for (const name of REMOVED) {
+      const res = await fetch(`${base}/${name}`);
+      assert.equal(res.status, 404, name);
+      assert.deepEqual(await res.json(), { error: 'not found' }, name);
+    }
+  }
 });
 
 // ---- slice 2: board, run, economics and gate routes ---------------------------------------------
@@ -429,12 +435,10 @@ test('board B-16 blank reject is 400', async (t) => {
 
 // ---- slice 5: `/` serves the board ---------------------------------------------------------------------
 
-test('board B-29 root serves the board, classic unchanged', async (t) => {
+test('board B-29 root serves the board, classic page removed', async (t) => {
   const { root } = setup(t);
   const base = await boot(t, root, 'tok');
   const board = fs.readFileSync(path.join(DASH, 'board.html'));
-  const classic = fs.readFileSync(path.join(DASH, 'index.html'));
-  const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
   for (const url of ['/', '/?t=tok', '/board.html']) {
     const res = await fetch(`${base}${url}`);
@@ -445,22 +449,17 @@ test('board B-29 root serves the board, classic unchanged', async (t) => {
     assert.ok(bytes.toString().includes('<script src="board.js" type="module"></script>'), url);
   }
   const res = await fetch(`${base}/index.html`);
-  assert.equal(res.status, 200);
-  const bytes = Buffer.from(await res.arrayBuffer());
-  assert.equal(sha(bytes), 'a863f0c65d63ac4bd710c327e8d19d08f5a0fd8c80faad6b11a9dfe949a15b4f', 'the classic bytes are the ones B-65 pins');
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: 'not found' });
 
-  // The board links to the classic page (from the header it draws), and both dist trees match the source.
-  assert.ok(fs.readFileSync(path.join(DASH, 'board.js'), 'utf8').includes('index.html?t='));
+  // The board links to no classic page, and both dist trees match the source.
+  assert.ok(!fs.readFileSync(path.join(DASH, 'board.js'), 'utf8').includes('index.html'));
   assert.ok(fs.existsSync(path.join(DASH, 'drawer.js')));
   for (const target of ['claude', 'antigravity']) {
-    for (const name of ['board.html', 'board.js', 'drawer.js', 'board.css', 'index.html']) {
+    for (const name of ['board.html', 'board.js', 'drawer.js', 'board.css']) {
       assert.equal(Buffer.compare(fs.readFileSync(path.join(DIST, target, 'dashboard', name)), fs.readFileSync(path.join(DASH, name))), 0, `dist/${target}/${name}`);
     }
   }
-  const skill = fs.readFileSync(fileURLToPath(new URL('../../../src/skills/dashboard/SKILL.md', import.meta.url)), 'utf8');
-  assert.match(skill, /index\.html/);
-  assert.match(skill, /classic/i);
-
   // Central mode: `/` serves the board page (slice 6, B-47; it was 404 until the central page existed).
   const home = tmp(t, 'home-');
   const saved = process.env.FACTORY_HOME;
@@ -472,7 +471,7 @@ test('board B-29 root serves the board, classic unchanged', async (t) => {
   assert.equal(Buffer.compare(Buffer.from(await none.arrayBuffer()), board), 0);
 });
 
-test('board B-47 central mode serves every module board.js needs, and markdown.js is still 404', async (t) => {
+test('board B-47 central mode serves every module board.js needs and markdown.js', async (t) => {
   const seen = new Set();
   const walk = (name) => {
     if (seen.has(name)) return;
@@ -492,5 +491,6 @@ test('board B-47 central mode serves every module board.js needs, and markdown.j
     const res = await fetch(`${central}/${name}`);
     assert.equal(res.status, 200, `${name} must be served in central mode (it is statically imported by the board)`);
   }
-  for (const name of CLASSIC) assert.equal((await fetch(`${central}/${name}`)).status, 404, name);
+  for (const name of REMOVED) assert.equal((await fetch(`${central}/${name}`)).status, 404, name);
+  assert.equal((await fetch(`${central}/markdown.js`)).status, 200);
 });

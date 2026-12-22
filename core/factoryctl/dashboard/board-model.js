@@ -17,9 +17,10 @@ export const modelFor = (stage, cfg) =>
 
 const roleOf = (name) => String(name || '').replace(/^.*:/, '').replace(/^factory-/, '');
 const label = (id) => (id === 'pr' ? 'PR review' : id.charAt(0).toUpperCase() + id.slice(1));
-const titleOf = (task) => {
-  const first = String(task ?? '').split('\n')[0].trim();
-  return first.length > 60 ? `${first.slice(0, 59)}…` : first;
+/** A task's first line, at most 60 characters. Counted by code point, so a surrogate pair is never split. */
+export const titleOf = (task) => {
+  const chars = Array.from(String(task ?? '').split('\n')[0].trim());
+  return chars.length > 60 ? `${chars.slice(0, 59).join('')}…` : chars.join('');
 };
 
 /**

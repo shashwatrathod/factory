@@ -3,12 +3,12 @@
 // central mode); nothing below hard-codes a project route. The `render*` functions return HTML strings and escape everything they insert.
 // DOM wiring starts only when `document` exists, so node tests can import this file.
 
+import { titleOf } from './board-model.js';
 import { createDrawer } from './drawer.js';
 import { createEconomics } from './economics.js';
 import { apiBaseFor, buildNav, loadProjects, parseHash, renderNav, viewOf } from './nav.js';
 import { buildOverview, loadBoards, renderOverview } from './projects.js';
 
-const SINGLE = '/api';
 const MIN_GAP_MS = 1000;
 const CHIPS = ['gate', 'verifier', 'critic'];
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -93,11 +93,32 @@ ${c.live?.text ? `<div class="live">${esc(c.live.text)}</div>` : ''}
 ${line}</article>`;
 }
 
+/**
+ * What stands below the Done cards: the hidden count with a Show button or, once `GET <apiBase>/runs` answered
+ * (`older` is `{ state, runs?, error? }`), a row for every done run that has no card, newest first.
+ */
+function olderHtml(board, older) {
+  if (!(board.hidden_done > 0)) return '';
+  if (older?.state === 'loaded') {
+    const shown = new Set((board.cards || []).map((c) => c.id));
+    return older.runs
+      .filter((r) => r.status === 'done' && !shown.has(r.id))
+      .sort((a, b) => String(b.created).localeCompare(String(a.created)))
+      .map((r) => `<article class="card older-run" data-run="${esc(r.id)}" tabindex="0"><b class="title">${heading({ issue: r.issue, title: titleOf(r.task) })}</b><div class="row">${costHtml(r.cost)}</div></article>`)
+      .join('\n');
+  }
+  const count = `<p class="older">${board.hidden_done} older run${board.hidden_done === 1 ? '' : 's'} hidden`;
+  const button = (label) => `<button type="button" data-older="1">${label}</button>`;
+  if (older?.state === 'loading') return `${count} · Loading…</p>`;
+  if (older?.state === 'error') return `${count}</p><p class="notice">Could not load older runs: ${esc(older.error)}</p>${button('Try again')}`;
+  return `${count} ${button('Show')}</p>`;
+}
+
 /** The columns with their cards. */
 export function renderColumns(board, ctx = {}) {
   const now = nowOf(board, ctx);
   const cards = board.cards || [];
-  const older = board.hidden_done > 0 ? `<p class="older">${board.hidden_done} older run${board.hidden_done === 1 ? '' : 's'} hidden</p>` : '';
+  const older = olderHtml(board, ctx.older);
   const cols = (board.columns || []).map((col) => `<section class="col${col.dimmed ? ' dimmed' : ''}" data-col="${esc(col.id)}">
 <h3>${esc(col.label)} <span class="count">${esc(col.count)}</span>${col.role ? `<small>${esc(col.role)} · ${esc(col.model ?? '—')}</small>` : ''}</h3>
 ${cards.filter((c) => c.column === col.id).map((c) => renderCard(c, now)).join('\n')}${col.kind === 'done' ? older : ''}</section>`);
@@ -131,12 +152,11 @@ export function renderNeeds(board, ctx = {}) {
   return list.length ? `<b class="amber">Needs you (${list.length})</b>\n${list.map((c) => needHtml(c, ctx)).join('\n')}` : '';
 }
 
-/** Repo, review queue and, in single-project mode, the link to the classic page. */
-export function renderHead(board, ctx = {}) {
+/** Repo and review queue. */
+export function renderHead(board) {
   const queue = (board.cards || []).filter((c) => c.status === 'pr_open').length;
   return `<h1>Factory <span>${esc(board.repo)}</span></h1>
-${board.review_queue_max === null || board.review_queue_max === undefined ? '' : chip(`review queue ${queue}/${board.review_queue_max}`)}
-${ctx.apiBase === SINGLE ? `<a class="chip" href="index.html?t=${esc(encodeURIComponent(ctx.token || ''))}">Classic view</a>` : ''}`;
+${board.review_queue_max === null || board.review_queue_max === undefined ? '' : chip(`review queue ${queue}/${board.review_queue_max}`)}`;
 }
 
 export function renderBanner(board) {
@@ -145,14 +165,14 @@ export function renderBanner(board) {
 }
 
 export const renderBoard = (board, ctx = {}) =>
-  `<header>${renderHead(board, ctx)}</header>\n${renderBanner(board)}\n<div class="needs">${renderNeeds(board, ctx)}</div>\n<main class="board">${renderColumns(board, ctx)}</main>`;
+  `<header>${renderHead(board)}</header>\n${renderBanner(board)}\n<div class="needs">${renderNeeds(board, ctx)}</div>\n<main class="board">${renderColumns(board, ctx)}</main>`;
 
 /** A re-render would take the focus from a comment being typed, so the Needs-you strip waits. */
 export const shouldHoldRender = (tag) => String(tag || '').toUpperCase() === 'TEXTAREA';
 
 /** Draws a board into `regions` ({head, banner, needs, cols}); `activeTag` is the focused element's tag name. */
 export function paint(board, ctx, regions, activeTag) {
-  regions.head.innerHTML = renderHead(board, ctx);
+  regions.head.innerHTML = renderHead(board);
   regions.banner.innerHTML = renderBanner(board);
   if (!shouldHoldRender(activeTag)) regions.needs.innerHTML = renderNeeds(board, ctx);
   regions.cols.innerHTML = renderColumns(board, ctx);
@@ -242,12 +262,12 @@ export function createRefetcher({ apiBase, fetchBoard, fetchRun, onError = () =>
 
 /**
  * One board page on one `apiBase`: fetches the board, listens to `<apiBase>/events`, posts decisions.
- * `view` is `{board(b), run(detail), error(msg), live(text), closeDrawer()}` (`run` is optional). After `stop()` it makes no request and draws nothing.
+ * `view` is `{board(b), run(detail), older(state), error(msg), live(text), closeDrawer()}` (`run` and `older` are optional). After `stop()` it makes no request and draws nothing.
  * `load(api)` replaces the board fetch (the All-projects view loads the project list and every board).
  */
 export function createController({ apiBase, token = '', fetchFn, EventSourceCtor, view, drafts, now, setTimeout: later, clearTimeout: cancel, load }) {
   const api = makeApi(token, fetchFn);
-  let [stopped, source] = [false, null];
+  let [stopped, source, askingOlder] = [false, null, false];
   const refetch = createRefetcher({
     apiBase, now, setTimeout: later, clearTimeout: cancel,
     fetchBoard: async () => {
@@ -272,6 +292,16 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
       source.onerror = () => { if (!stopped) view.live('disconnected'); };
     },
     decide: async (run, gate, decision) => !stopped && decide({ apiBase, run, gate, decision, drafts, api, banner: (m) => view.error(m), refetch: refetch.poke, stopped: () => stopped }),
+    /** Every run, however old: asked only when the operator presses Show or Try again. */
+    async showOlder() {
+      if (stopped || askingOlder) return;
+      askingOlder = true;
+      view.older?.({ state: 'loading' });
+      let out;
+      try { out = { state: 'loaded', runs: (await api(`${apiBase}/runs`)).runs || [] }; } catch (e) { out = { state: 'error', error: e.message }; }
+      askingOlder = false;
+      if (!stopped) view.older?.(out);
+    },
     openRun(id) { refetch.watch(id); refetch.poke(); },
     closeRun() { refetch.watch(null); },
     stop() {
@@ -324,7 +354,7 @@ function mountProject(apiBase) {
   const drafts = (window.factoryDrafts ||= {});
   const regions = { head: $('head'), banner: $('banner'), needs: $('needs'), cols: $('cols') };
   regions.cols.className = 'board';
-  let [offset, ctl] = [0, null];
+  let [offset, ctl, last, older] = [0, null, null, undefined];
   const el = Object.assign(document.createElement('aside'), { id: 'drawer', className: 'drawer', hidden: true, tabIndex: -1 });
   el.setAttribute('aria-label', 'Run details');
   document.body.append(el);
@@ -339,7 +369,12 @@ function mountProject(apiBase) {
       offset = ms(board.server_now) - Date.now();
       drawer.setColumns(board.columns);
       econ.refresh();
-      paint(board, { apiBase, token, drafts, now: ms(board.server_now) }, regions, document.activeElement?.tagName);
+      last = board;
+      paint(board, { apiBase, token, drafts, older, now: ms(board.server_now) }, regions, document.activeElement?.tagName);
+    },
+    older(state) {
+      older = state;
+      if (last) regions.cols.innerHTML = renderColumns(last, { older, now: Date.now() + offset });
     },
     run: (detail) => drawer.show(detail),
     error(message) { $('error').textContent = message; $('error').hidden = !message; drawer.note(message); },
@@ -353,6 +388,7 @@ function mountProject(apiBase) {
   };
   const type = (e) => { if (e.target.dataset?.key) drafts[e.target.dataset.key] = e.target.value; };
   const openCard = (e) => {
+    if (e.target.closest?.('[data-older]')) { ctl.showOlder(); return; }
     const card = e.target.closest?.('article.card[data-run]');
     if (!card) return;
     drawer.open(card.dataset.run);
@@ -360,7 +396,7 @@ function mountProject(apiBase) {
   };
   const keys = (e) => { if (e.key === 'Enter' && e.target.matches?.('article.card')) openCard(e); };
   const tabs = (e) => {
-    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back]');
+    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back],[data-task],[data-containers],[data-refresh]');
     if (b) drawer.click(b.dataset);
   };
   const onEscape = (e) => {

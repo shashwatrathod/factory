@@ -32,9 +32,9 @@ holds absolute local paths, and one token reaches the runs of every listed repos
 
 ### The central page
 
-`dashboard --all` serves the board only: `/` and `/board.html` are the board, and `index.html`, `app.js`,
-`markdown.js` and `styles.css` answer 404 there. The classic page is single-project only: it exists at
-`/index.html` under `factoryctl dashboard`, and the board there links to it with "Classic view".
+`dashboard` and `dashboard --all` serve the same page files: `/` and `/board.html` are the board. The older
+classic page was removed, so `index.html`, `app.js` and `styles.css` answer 404. Documents render as markdown in
+both modes.
 
 - A bar at the top lists All projects and one tab per registered repository, with its running and needs-you counts. The
   chosen view is in the address: `#p=<id>` is one project, no hash or `#all` is All projects (also when only one
@@ -46,7 +46,8 @@ holds absolute local paths, and one token reaches the runs of every listed repos
   local day, an estimate). Approve and Request changes are in a project's own view, not here.
 - A decision made in a project's view is written to that project. It starts `dashboard.resume_command` only when that
   repository's config has `dashboard.allow_resume: true`, which is the default under `factoryctl dashboard` and not under `dashboard --all`.
-- In a project's view, the drawer shows documents as plain text when `markdown.js` is not served (central mode).
+- The board shows the newest 20 finished runs. "Show" beside "N older runs hidden" loads the rest.
+- The drawer's Log tab lists the running containers when you open "Containers".
 - Click an agent in the drawer's Agents tab to see what it was asked, what it did (the last 200 tool uses), the files it
   touched and its final report. The text is read from the agent's Claude Code transcript only on that click, only from a
   path listed in the run's `cost/state.json`, and only under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`).

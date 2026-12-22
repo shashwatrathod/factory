@@ -1,8 +1,8 @@
 // The run drawer: Agents, Documents, Gates, Cost and Log for one run. Plain browser JavaScript, no dependencies.
 // The `render*` functions return HTML strings and escape everything they insert; `createDrawer` is the only part
 // that touches an element, and only the one it is given. Every request is built from `apiBase`.
-// markdown.js is one of the classic page's files and central mode answers 404 for it, so it is never imported
-// statically (a failed static import would stop the whole board): `loadMarkdown` fetches it on demand.
+// markdown.js is only needed for the Documents tab, so it is never imported statically (a failed static import
+// would stop the whole board): `loadMarkdown` fetches it on demand.
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -29,12 +29,12 @@ const nowOf = (ui) => (typeof ui.now === 'function' ? ui.now() : ui.now ?? Date.
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}</tbody></table></div>`;
 
 /** The drawer's own state: what the operator chose, kept across re-renders. */
-export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', drafts: {}, columns: [], agent: null, agentData: null, ...over });
+export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, ...over });
 
 // ---- documents ---------------------------------------------------------------------------------
 
 /**
- * Which documents to show, by the classic viewer's rules: a newly pending gate's artifact is chosen once per
+ * Which documents to show: a newly pending gate's artifact is chosen once per
  * run/gate/requested key; otherwise the selection stays while its file exists; the default is ARCHITECTURE.md,
  * else the first .md. `compare` lists the groups that get a compare button.
  */
@@ -64,7 +64,7 @@ export async function loadTexts(api, apiBase, id, files) {
 
 let loaded = null;
 /**
- * The markdown renderer from markdown.js, or null when it cannot be loaded (central mode serves no classic files).
+ * The markdown renderer from markdown.js, or null when it cannot be loaded.
  * The attempt is made once per page.
  */
 export const loadMarkdown = () => (loaded ??= import('./markdown.js').then((m) => m.markdown, () => null));
@@ -190,7 +190,31 @@ function logTab(d, ui) {
   const choices = logs.map((f) => `<button class="tab${f === ui.log ? ' on' : ''}" data-log="${esc(f)}">${esc(f.slice(5))}</button>`).join('');
   const shown = ui.log && logs.includes(ui.log) ? (ui.logText?.file === ui.log ? `<pre class="log">${esc(ui.logText.error ?? ui.logText.text)}</pre>` : '<p class="empty">Loading…</p>') : '';
   const items = (d.events || []).slice(-FEED).reverse().map((e) => `<li><time>${esc(e.ts ? new Date(e.ts).toLocaleTimeString() : '')}</time> <b>${esc(e.type)}</b> <span class="mono">${esc([e.stage, e.agent, e.data?.tool, e.data?.command || e.data?.file || e.data?.line || e.data?.reason].filter(Boolean).join(' · '))}</span></li>`);
-  return `${choices ? `<div class="row wrap">${choices}</div>` : ''}${shown}\n<ol class="events">${items.join('\n')}</ol>`;
+  return `${containersBlock(ui.containers)}\n${choices ? `<div class="row wrap">${choices}</div>` : ''}${shown}\n<ol class="events">${items.join('\n')}</ol>`;
+}
+
+/** The running containers, shown only after the operator opens them (the request runs `docker ps` on the server). */
+function containersBlock(box) {
+  const open = !!box?.open;
+  const head = `<div class="row"><button class="tab${open ? ' on' : ''}" aria-expanded="${open}" data-containers="1">Containers</button>${open ? '<button data-refresh="1">Refresh</button>' : ''}</div>`;
+  if (!open) return head;
+  if (box.error !== undefined) return `${head}<p class="notice">Could not list containers: ${esc(box.error)}</p>`;
+  if (!box.list) return `${head}<p class="empty">Checking containers…</p>`;
+  if (!box.list.length) return `${head}<p class="empty">No containers running, or Docker is not reachable.</p>`;
+  return `${head}<ul class="files">${box.list.map((c) => `<li class="mono">${esc(`${c.Names} · ${c.Image} · ${c.Status}`)}</li>`).join('')}</ul>`;
+}
+
+/** The whole task text when the title is not all of it; folded away when it is long. */
+function taskBlock(task, title, open) {
+  if (!task || task === title) return '';
+  if (task.split('\n').length <= 3 && task.length <= 240) return `<p class="task">${esc(task)}</p>`;
+  return `<details class="task"${open ? ' open' : ''}><summary data-task="1">Show full task</summary><p class="task">${esc(task)}</p></details>`;
+}
+
+function pipeline(stages) {
+  if (!stages?.length) return '';
+  const items = stages.map((s) => `<li class="s-${esc(s.status)}"><b>${esc(s.id)}</b> <span>${s.status === 'gated' ? 'your approval' : esc(s.status)}</span>${s.iterations > 1 ? ` <small>×${esc(s.iterations)}</small>` : ''}</li>`);
+  return `<ol class="pipeline" aria-label="Pipeline">${items.join('')}</ol>`;
 }
 
 // ---- the drawer --------------------------------------------------------------------------------
@@ -225,9 +249,11 @@ export function renderDrawer(d, ui = {}) {
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'agents';
   const now = nowOf(ui);
   const body = { agents: () => agentsTab(b, ui, now), documents: () => docsTab(sel, ui), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
-  const facts = [d.id, d.branch, card.stage, d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, d.unattended ? 'unattended' : null].filter(Boolean).join(' · ');
-  return `<div class="d-head"><b class="title">${card.issue ? `#${esc(card.issue)} ` : ''}${esc(card.title || d.task)}</b>${chip(d.status)}<button class="close" data-close="1" aria-label="Close">×</button></div>
-<p class="meta">${esc(facts)}</p>
+  const arch = typeof d.arch_needed === 'boolean' ? `${d.arch_needed ? '' : 'no '}design discussion needed` : null;
+  const facts = [d.id, d.branch, card.stage, d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, d.unattended ? 'unattended' : null, arch].filter(Boolean).join(' · ');
+  const title = card.title || d.task;
+  return `<div class="d-head"><b class="title">${card.issue ? `#${esc(card.issue)} ` : ''}${esc(title)}</b>${chip(d.status)}<button class="close" data-close="1" aria-label="Close">×</button></div>
+${taskBlock(d.task, title, ui.fullTask)}<p class="meta">${esc(facts)}</p>${pipeline(d.stages)}
 ${ui.note ? `<p class="banner" role="alert">${esc(ui.note)}</p>` : ''}${d.reason ? `<p class="banner">${esc(d.reason)}</p>` : ''}${needsBlock(d, card, ui)}
 <nav class="row tabs" role="tablist">${TABS.map(([k, label]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-tab="${k}">${label}</button>`).join('')}</nav>
 <div class="d-body" role="tabpanel">${body}</div>`;
@@ -287,6 +313,18 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     paint(true);
   }
 
+  /** Asks for the running containers, one request at a time; a failure replaces the list with its message. */
+  async function listContainers() {
+    const [mine, box] = [gen, ui.containers];
+    if (box.busy) return;
+    box.busy = true;
+    let out;
+    try { const list = await api(`${apiBase}/sandbox`); out = { list: Array.isArray(list) ? list : [], error: undefined }; } catch (e) { out = { list: undefined, error: e.message }; }
+    if (stopped || mine !== gen) return;
+    Object.assign(box, out, { busy: false });
+    paint();
+  }
+
   const close = () => { gen++; [run, detail] = [null, null]; el.hidden = true; el.innerHTML = ''; };
   return {
     setColumns(c) { columns = c || []; ui.columns = columns; },
@@ -313,6 +351,17 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       if (stopped || !run) return;
       if (data.close !== undefined) { close(); onClose(); return; }
       if (data.agent !== undefined) { openAgent(String(data.agent)); return; }
+      // The summary element opens itself; only the choice is remembered for the next redraw.
+      if (data.task !== undefined) { ui.fullTask = !ui.fullTask; return; }
+      if (data.containers !== undefined) {
+        const box = (ui.containers ??= { open: false });
+        box.open = !box.open;
+        ui.scroll = el.scrollTop;
+        paint(true);
+        if (box.open) listContainers();
+        return;
+      }
+      if (data.refresh !== undefined) { if (ui.containers?.open) listContainers(); return; }
       if (data.back !== undefined) { [ui.agent, ui.agentData] = [null, null]; paint(true); return; }
       try {
         if (TABS.some(([k]) => k === data.tab)) ui.tab = data.tab;

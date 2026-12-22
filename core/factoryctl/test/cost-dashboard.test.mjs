@@ -139,9 +139,6 @@ test('B-64 API never parses transcripts or writes cost files', async (t) => {
 
 test('B-65 dashboard files are byte-identical', () => {
   const want = {
-    'app.js': '0b35e7d5b6a8abeea97a0efbcda7c8a3ed3c3ba12009866127c49c184b9176a5',
-    'index.html': 'a863f0c65d63ac4bd710c327e8d19d08f5a0fd8c80faad6b11a9dfe949a15b4f',
-    'styles.css': '3f3b2510f2161ddedc655ff8b3e1eec08aa8722eee8c9ddd8898032880062746',
     'markdown.js': '2374e6e6d8ef1d0b8392160a959ad91afe20a4aa08a3a8a8b3853024e59dd637',
   };
   for (const dir of ['core/factoryctl/dashboard', 'dist/claude/dashboard', 'dist/antigravity/dashboard']) {

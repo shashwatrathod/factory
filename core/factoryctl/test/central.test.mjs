@@ -675,7 +675,7 @@ test('board B-45 central SSE changed:project for running, gate and PR projects, 
 
 const DASH = new URL('../dashboard/', import.meta.url).pathname;
 const REPO = new URL('../../../', import.meta.url).pathname;
-const CLASSIC = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
+const REMOVED = ['index.html', 'app.js', 'styles.css'];
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
 
 /** A static file as bytes, no token. */
@@ -702,31 +702,33 @@ test('board B-47 central serves board not classic, docs', async (t) => {
     assert.ok(/id="nav"/.test(html), 'the page has a place for the nav bar');
     assert.ok(!/classic view/i.test(html), 'no Classic view link');
   }
-  for (const name of files.filter((f) => !CLASSIC.includes(f))) {
+  for (const name of files.filter((f) => !REMOVED.includes(f))) {
     const res = await page(central, `/${name}`);
     assert.equal(res.status, 200, name);
     assert.equal(Buffer.compare(res.bytes, fs.readFileSync(path.join(DASH, name))), 0, name);
   }
   for (const name of ['nav.js', 'projects.js', 'board.js']) assert.ok((await page(central, `/${name}`)).status === 200, name);
-  for (const name of ['markdown.js', 'index.html', 'app.js', 'styles.css']) {
+  for (const name of REMOVED) {
     const res = await page(central, `/${name}`);
     assert.equal(res.status, 404, name);
     assert.deepEqual(JSON.parse(res.bytes), { error: 'not found' }, name);
   }
+  assert.equal((await page(central, '/markdown.js')).status, 200);
   assert.ok(!/classic view/i.test(fs.readFileSync(path.join(DASH, 'projects.js'), 'utf8')), 'the All view has no classic link');
 
-  // The single-project server is unchanged: board at `/`, classic files served.
+  // The single-project server: board at `/`, the removed classic files gone.
   const { root } = setup(t);
   const single = await boot(t, root);
   for (const url of ['/', '/board.html']) assert.equal(Buffer.compare((await page(single, url)).bytes, board), 0, url);
-  for (const name of CLASSIC) assert.equal((await page(single, `/${name}`)).status, 200, name);
+  for (const name of REMOVED) assert.equal((await page(single, `/${name}`)).status, 404, name);
+  assert.equal((await page(single, '/markdown.js')).status, 200);
   assert.equal((await page(single, '/nav.js')).status, 200);
   assert.equal((await page(single, '/projects.js')).status, 200);
 
   // The docs.
   const config = read('docs/CONFIG.md');
-  assert.match(config, /`dashboard --all` serves the board only/);
-  assert.match(config, /classic page is single-project only/);
+  assert.match(config, /`dashboard` and `dashboard --all` serve the same page files/);
+  assert.match(config, /classic page was removed/);
   for (const re of [/projects add/, /projects list/, /projects remove/, /~\/\.factory\/projects\.json/, /FACTORY_HOME/, /dashboard\.allow_resume/, /#p=<id>/, /#all/, /640 px/]) assert.match(config, re);
   assert.match(config, /allow_resume[^\n]*`false` for `dashboard --all`/);
   assert.match(read('docs/LIMITS.md'), /allow_resume/);
