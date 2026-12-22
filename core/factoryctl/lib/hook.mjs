@@ -213,10 +213,12 @@ export function aiTrailer(command) {
 /** Commands that record a human's decision. */
 export function humanDecision(command) {
   if (!/factoryctl/.test(command)) return null;
-  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return 'approve this gate';
-  if (/\brun\s+retry\b/.test(command)) return 'want to retry this blocked run';
-  if (/\bpolicy\b[^;&|\n]*\baccept\b/.test(command)) return 'accept the changed charter or config';
-  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(command)) return 'allow changes to these protected paths';
+  // factoryctl also takes `--run <id>` between the words.
+  const words = command.replace(/\s--run(=|\s+)[^\s;&|]+/g, '');
+  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(words)) return 'approve this gate';
+  if (/\brun\s+retry\b/.test(words)) return 'want to retry this blocked run';
+  if (/\bpolicy\b[^;&|\n]*\baccept\b/.test(words)) return 'accept the changed charter or config';
+  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(words)) return 'allow changes to these protected paths';
   return null;
 }
 
@@ -278,10 +280,12 @@ export function handleHook(event, payload, harness = 'claude') {
     if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd });
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
-      const cfg = loadConfig(root);
-      if (cfg.git?.ai_trailers !== 'allow' && aiTrailer(command)) reason = 'commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)';
-      const gateCommands = Object.values(cfg.gates.commands || {}).filter(Boolean);
-      if (cfg.execution.enforce && cfg.execution.mode !== 'host' && !command.includes('factoryctl') && gateCommands.some((c) => command.trim().startsWith(c)))
+      // An invalid config must not stop the checks below, least of all the question about a human's decision.
+      let cfg = null;
+      try { cfg = loadConfig(root); } catch { /* factoryctl reports it; here the strict default applies */ }
+      if (cfg?.git?.ai_trailers !== 'allow' && aiTrailer(command)) reason = 'commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)';
+      const gateCommands = Object.values(cfg?.gates.commands || {}).filter(Boolean);
+      if (cfg?.execution.enforce && cfg.execution.mode !== 'host' && !command.includes('factoryctl') && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = 'run tests in the sandbox: factoryctl sandbox exec -- <command>';
     }
     const decision = !reason && shell && command ? humanDecision(command) : null;

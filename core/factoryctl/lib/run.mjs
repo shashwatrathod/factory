@@ -231,7 +231,8 @@ export function acceptPolicy(root, run) {
   for (const stage of run.stages) {
     if (stage.id !== 'verify' && stage.id !== 'critique') continue;
     stage.verdict = null;
-    if (['ok', 'gated'].includes(stage.status)) stage.status = 'pending';
+    // A skipped one too: the accepted config may make it apply, and `run next` skips it again if not.
+    if (['ok', 'gated', 'skipped'].includes(stage.status)) stage.status = 'pending';
   }
   saveRun(root, run);
   run.policy = copyPolicy(root, runDir(root, run.id));
@@ -283,10 +284,15 @@ function unmet(root, run, stage, cfg) {
     if (stage.verdict?.verdict !== 'ACCEPT') return `no ACCEPT verdict recorded for ${stage.id}`;
     if (stale(stage.verdict)) return 'files changed after the verdict; verify again';
   }
-  const verify = run.stages.find((x) => x.id === 'verify');
-  const needsVerify = (stage.id === 'pr' || stage.id === 'revise') && verify && verify.enabled !== false && verify.status !== 'skipped';
-  if (needsVerify && verify.verdict && stale(verify.verdict)) return 'files changed after verify accepted them';
-  if (stage.id === 'revise' && needsVerify && verify.verdict?.verdict !== 'ACCEPT') return 'verify has not accepted the revised change';
+  if (stage.id === 'pr' || stage.id === 'revise') {
+    // Every reviewer that applies to the change as it now is must have accepted it as it now is. A run rebuilt from
+    // its PR has stages marked done without a verdict, so the status alone proves nothing.
+    for (const review of run.stages.filter((x) => x.id === 'verify' || x.id === 'critique')) {
+      if (review.enabled === false || review.status === 'skipped' || !evalCondition(review.when, { root, run, cfg })) continue;
+      if (review.verdict?.verdict !== 'ACCEPT') return `${review.id} has not accepted the ${stage.id === 'revise' ? 'revised ' : ''}change`;
+      if (stale(review.verdict)) return `files changed after ${review.id} accepted them`;
+    }
+  }
   if (stage.id === 'pr' && !run.pr) return 'record the PR first: run set pr=<url>';
   return null;
 }

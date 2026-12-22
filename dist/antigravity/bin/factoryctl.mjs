@@ -7943,7 +7943,7 @@ function acceptPolicy(root, run) {
   for (const stage of run.stages) {
     if (stage.id !== "verify" && stage.id !== "critique") continue;
     stage.verdict = null;
-    if (["ok", "gated"].includes(stage.status)) stage.status = "pending";
+    if (["ok", "gated", "skipped"].includes(stage.status)) stage.status = "pending";
   }
   saveRun(root, run);
   run.policy = copyPolicy(root, runDir(root, run.id));
@@ -7991,10 +7991,13 @@ function unmet(root, run, stage, cfg) {
     if (stage.verdict?.verdict !== "ACCEPT") return `no ACCEPT verdict recorded for ${stage.id}`;
     if (stale(stage.verdict)) return "files changed after the verdict; verify again";
   }
-  const verify = run.stages.find((x) => x.id === "verify");
-  const needsVerify = (stage.id === "pr" || stage.id === "revise") && verify && verify.enabled !== false && verify.status !== "skipped";
-  if (needsVerify && verify.verdict && stale(verify.verdict)) return "files changed after verify accepted them";
-  if (stage.id === "revise" && needsVerify && verify.verdict?.verdict !== "ACCEPT") return "verify has not accepted the revised change";
+  if (stage.id === "pr" || stage.id === "revise") {
+    for (const review of run.stages.filter((x) => x.id === "verify" || x.id === "critique")) {
+      if (review.enabled === false || review.status === "skipped" || !evalCondition(review.when, { root, run, cfg })) continue;
+      if (review.verdict?.verdict !== "ACCEPT") return `${review.id} has not accepted the ${stage.id === "revise" ? "revised " : ""}change`;
+      if (stale(review.verdict)) return `files changed after ${review.id} accepted them`;
+    }
+  }
   if (stage.id === "pr" && !run.pr) return "record the PR first: run set pr=<url>";
   return null;
 }
@@ -9445,10 +9448,11 @@ function aiTrailer(command) {
 }
 function humanDecision(command) {
   if (!/factoryctl/.test(command)) return null;
-  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return "approve this gate";
-  if (/\brun\s+retry\b/.test(command)) return "want to retry this blocked run";
-  if (/\bpolicy\b[^;&|\n]*\baccept\b/.test(command)) return "accept the changed charter or config";
-  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(command)) return "allow changes to these protected paths";
+  const words = command.replace(/\s--run(=|\s+)[^\s;&|]+/g, "");
+  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(words)) return "approve this gate";
+  if (/\brun\s+retry\b/.test(words)) return "want to retry this blocked run";
+  if (/\bpolicy\b[^;&|\n]*\baccept\b/.test(words)) return "accept the changed charter or config";
+  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(words)) return "allow changes to these protected paths";
   return null;
 }
 function guardPath(file, root) {
@@ -9498,10 +9502,14 @@ function handleHook(event, payload, harness = "claude") {
     if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd });
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
-      const cfg = loadConfig(root);
-      if (cfg.git?.ai_trailers !== "allow" && aiTrailer(command)) reason = "commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)";
-      const gateCommands = Object.values(cfg.gates.commands || {}).filter(Boolean);
-      if (cfg.execution.enforce && cfg.execution.mode !== "host" && !command.includes("factoryctl") && gateCommands.some((c) => command.trim().startsWith(c)))
+      let cfg = null;
+      try {
+        cfg = loadConfig(root);
+      } catch {
+      }
+      if (cfg?.git?.ai_trailers !== "allow" && aiTrailer(command)) reason = "commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)";
+      const gateCommands = Object.values(cfg?.gates.commands || {}).filter(Boolean);
+      if (cfg?.execution.enforce && cfg.execution.mode !== "host" && !command.includes("factoryctl") && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = "run tests in the sandbox: factoryctl sandbox exec -- <command>";
     }
     const decision = !reason && shell && command ? humanDecision(command) : null;

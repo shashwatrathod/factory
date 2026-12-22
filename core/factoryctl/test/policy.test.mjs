@@ -165,6 +165,101 @@ test('B-27 accept updates the copy and clears evidence', (t) => {
   assert.throws(() => runs.startStage(root, runs.loadRun(root, other.id), 'pr'), /policy changed/);
 });
 
+const loadBearing = (root) => fs.appendFileSync(file(root, '.factory/factory.yaml'), 'paths: { load_bearing: [src] }\n');
+/** A factory whose test gate needs the change, so revert-check passes. */
+function provable(t) {
+  const root = factory(t);
+  write(root, '.factory/factory.yaml', 'execution: { mode: host }\ngates: { commands: { types: "true", test: "test ! -f test/need.txt || test -f src/feature.txt" } }\n');
+  return root;
+}
+const edit = (run) => {
+  write(run.worktree, 'test/need.txt', 'x');
+  write(run.worktree, 'src/feature.txt', 'done');
+};
+/** Fresh gates, revert-check and an ACCEPT from the verifier. */
+function verify(root, run) {
+  runGates(root, 'full', run, { echo: false });
+  revertCheck(root, run);
+  recordVerdict(root, run, 'verify', 'ACCEPT', 'ok');
+}
+
+test('B-27 the PR cannot end without a current ACCEPT after an accept', (t) => {
+  const root = provable(t);
+  const run = newRun(root);
+  claim(root, run);
+  for (const s of run.stages) if (['triage', 'architect', 'spec'].includes(s.id)) s.status = 'ok';
+  runs.startStage(root, run, 'implement');
+  edit(run);
+  runGates(root, 'full', run, { echo: false });
+  runs.endStage(root, run, 'implement');
+  runs.startStage(root, run, 'verify');
+  verify(root, run);
+  runs.endStage(root, run, 'verify');
+  run.pr = 'local:x';
+  assert.equal(runs.nextAction(root, run).stage, 'pr');
+  assert.equal(stage(run, 'critique').status, 'skipped');
+
+  loadBearing(root);
+  runs.acceptPolicy(root, run);
+  assert.equal(stage(run, 'critique').status, 'pending', 'a skipped critique is looked at again');
+  runs.startStage(root, run, 'pr');
+  assert.throws(() => runs.endStage(root, run, 'pr'), /verify has not accepted the change/);
+  runs.startStage(root, run, 'verify');
+  verify(root, run);
+  runs.endStage(root, run, 'verify');
+  assert.throws(() => runs.endStage(root, run, 'pr'), /critique has not accepted the change/);
+  assert.equal(runs.nextAction(root, run).stage, 'critique');
+  runs.startStage(root, run, 'critique');
+  recordVerdict(root, run, 'critique', 'ACCEPT', 'ok');
+  runs.endStage(root, run, 'critique');
+  write(run.worktree, 'src/later.txt', 'x');
+  assert.throws(() => runs.endStage(root, run, 'pr'), /files changed after verify accepted them/);
+  fs.rmSync(path.join(run.worktree, 'src/later.txt'));
+  runs.endStage(root, run, 'pr');
+  assert.equal(stage(run, 'pr').status, 'ok');
+});
+
+test('B-27 a rebuilt run can still be revised, with a critic only when load-bearing', (t) => {
+  for (const critical of [false, true]) {
+    const root = provable(t);
+    if (critical) loadBearing(root);
+    const run = newRun(root);
+    claim(root, run);
+    // As `revise --pr` rebuilds it: every earlier stage done, no verdict on record.
+    for (const s of run.stages) if (!s.trigger) s.status = 'ok';
+    run.pr = 'https://example.invalid/pr/1';
+    runs.trigger(root, run, 'changes_requested');
+    runs.startStage(root, run, 'revise');
+    edit(run);
+    verify(root, run);
+    if (critical) {
+      assert.throws(() => runs.endStage(root, run, 'revise'), /critique has not accepted the revised change/);
+      recordVerdict(root, run, 'critique', 'ACCEPT', 'ok');
+    }
+    runs.endStage(root, run, 'revise');
+    assert.equal(stage(run, 'revise').status, 'ok');
+  }
+});
+
+test('B-28 an unreadable config does not silence a human decision', (t) => {
+  for (const config of ['tier: [', 'tier: nonsense\n', 'gates: 5\n']) {
+    const root = factory(t);
+    const run = newRun(root);
+    write(root, '.factory/factory.yaml', config);
+    const hook = (command) => handleHook('PreToolUse', { cwd: root, tool_name: 'Bash', tool_input: { command } });
+    const commands = ['run policy accept', 'gate decide spec approve', 'run retry', 'run set approved_paths=a',
+      `gate --run ${run.id} decide spec approve`, `run --run ${run.id} retry`, `run --run=${run.id} set approved_paths=a`];
+    for (const command of commands) {
+      const res = hook(`node /p/factoryctl.mjs ${command}`);
+      assert.equal(JSON.parse(res.stdout).hookSpecificOutput.permissionDecision, 'ask', `${config}: ${command}`);
+    }
+    assert.match(hook('git commit -m "x\n\nCo-Authored-By: Claude <a@b>"').stderr, /attributed to the human only/);
+    run.unattended = true;
+    runs.saveRun(root, run);
+    for (const command of commands) assert.equal(hook(`node /p/factoryctl.mjs ${command}`).code, 2, `${config}: ${command}`);
+  }
+});
+
 test('B-28 accept needs a human', (t) => {
   const root = factory(t);
   const run = newRun(root);
