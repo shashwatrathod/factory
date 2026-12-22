@@ -260,6 +260,97 @@ test('B-28 an unreadable config does not silence a human decision', (t) => {
   }
 });
 
+/** Like `provable`, with a test gate that edits the charter (and may accept it) once, while it runs. */
+function midway(t, { accept }) {
+  const root = factory(t);
+  const script = [`[ -f '${root}/go' ] || exit 0`, `rm '${root}/go'`, `cd '${root}'`, `echo '# changed' >> .factory/CHARTER.md`,
+    ...(accept ? [`node '${BIN}' run policy accept >/dev/null`] : [])].join('\n');
+  write(root, 'midway.sh', `${script}\n`);
+  write(root, '.factory/factory.yaml', `execution: { mode: host }\ngates: { commands: { types: "true", test: "sh '${root}/midway.sh'" } }\n`);
+  return root;
+}
+const gateFiles = (root, run) => fs.readdirSync(path.join(runs.runDir(root, run.id), 'gates')).sort();
+
+test('B-27 nothing is recorded by work that an accept or a change overtook', (t) => {
+  for (const accept of [true, false]) {
+    const refused = accept ? /accepted while this was under way/ : /policy changed since this run started/;
+
+    const root = midway(t, { accept });
+    const run = verified(root);
+    write(root, 'go', '');
+    const before = gateFiles(root, run);
+    assert.throws(() => runGates(root, 'full', run, { echo: false }), (e) => e.exitCode === 2 && refused.test(e.message));
+    const after = runs.loadRun(root, run.id);
+    assert.deepEqual(gateFiles(root, run), before);
+    if (accept) assert.deepEqual([after.gate, stage(after, 'verify').verdict, stage(after, 'verify').status], [null, null, 'pending']);
+
+    const second = midway(t, { accept });
+    const other = newRun(second);
+    claim(second, other);
+    write(other.worktree, 'test/need.txt', 'x');
+    write(other.worktree, 'src/feature.txt', 'done');
+    write(second, 'go', '');
+    assert.throws(() => revertCheck(second, other), refused);
+    assert.equal(runs.loadRun(second, other.id).revert_check ?? null, null);
+  }
+});
+
+test('B-27 a reviewer started before an accept cannot record its verdict', (t) => {
+  for (const [started, reviewed] of [['verify', 'verify'], ['critique', 'critique'], ['revise', 'verify']]) {
+    const root = factory(t);
+    const run = newRun(root);
+    claim(root, run);
+    runs.startStage(root, run, started);
+    const held = runs.loadRun(root, run.id);
+    change(root, '.factory/CHARTER.md');
+    runs.acceptPolicy(root, runs.loadRun(root, run.id));
+    assert.throws(() => recordVerdict(root, held, reviewed, 'REJECT', ''), /accepted while this was under way/, started);
+    assert.throws(() => recordVerdict(root, runs.loadRun(root, run.id), reviewed, 'REJECT', ''), /accepted while this was under way/, started);
+    assert.equal(stage(runs.loadRun(root, run.id), reviewed).verdict, null);
+    const again = runs.loadRun(root, run.id);
+    runs.startStage(root, again, started);
+    recordVerdict(root, again, reviewed, 'REJECT', 'seen under the new policy');
+    assert.equal(stage(runs.loadRun(root, run.id), reviewed).verdict.verdict, 'REJECT');
+  }
+});
+
+test('B-26 a finished run does not block gates', (t) => {
+  for (const status of ['pr_open', 'done']) {
+    const root = factory(t);
+    const run = verified(root);
+    run.status = status;
+    runs.saveRun(root, run);
+    change(root, '.factory/CHARTER.md');
+    const before = state(root, run);
+    assert.equal(runGates(root, 'full', run, { echo: false }).status, 'GREEN', status);
+    assert.match(cli(root, 'gates', 'fast').out, /FACTORY_GATES: level=fast status=GREEN/);
+    assert.equal(state(root, run)[0], before[0]);
+    assert.equal(state(root, run)[2], before[2], 'nothing recorded under a policy the run never had');
+    assert.throws(() => runs.startStage(root, run, 'implement'), /policy changed/);
+  }
+});
+
+test('B-27 accept gives the reviewers their rounds back', (t) => {
+  const root = factory(t);
+  const run = verified(root);
+  change(root, '.factory/CHARTER.md');
+  runs.acceptPolicy(root, run);
+  for (const id of ['verify', 'critique']) assert.equal(stage(run, id).iterations, 0, id);
+  assert.equal(stage(run, 'implement').iterations, 1);
+});
+
+test('B-25 status says when a parked run waits for a policy decision', (t) => {
+  const root = factory(t);
+  const run = newRun(root);
+  cli(root, 'run', 'park');
+  change(root, '.factory/CHARTER.md');
+  const line = () => cli(root, 'status').out.split('\n').find((l) => l.includes(run.id));
+  assert.match(line(), new RegExp(`policy changed \\(\\.factory/CHARTER\\.md\\): review it, then run policy accept --run ${run.id}`));
+  assert.equal(cli(root, 'run', 'policy', 'accept').code, 0);
+  assert.doesNotMatch(line(), /policy changed|undefined/);
+  assert.equal(runs.loadRun(root, run.id).status, 'running');
+});
+
 test('B-28 accept needs a human', (t) => {
   const root = factory(t);
   const run = newRun(root);

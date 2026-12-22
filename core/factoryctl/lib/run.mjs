@@ -215,6 +215,31 @@ function provideTemplates(root, run, stage) {
 /** Throws when the policy changed since the run started. */
 export const checkPolicy = (root, run) => requireUnchangedPolicy(root, runDir(root, run.id), run.policy);
 
+export const changedPolicy = (root, run) => policyChanges(root, runDir(root, run.id), run.policy);
+
+/** The pipeline is over: nothing more will rely on evidence from this run unless a revision reopens it. */
+export const isFinished = (run) => ['pr_open', 'done', 'failed'].includes(run.status);
+
+const OVERTAKEN = 'policy was accepted while this was under way; nothing was recorded, run it again';
+
+/**
+ * Called before evidence is saved. Takes the run as it is on disk now, so that an older copy cannot undo an accept,
+ * and refuses when the policy was accepted or changed since the work began.
+ */
+export function reloadForEvidence(root, run) {
+  const fresh = loadRun(root, run.id);
+  if ((fresh.policy_accepts ?? 0) !== (run.policy_accepts ?? 0)) throw new FactoryError(OVERTAKEN, 2);
+  checkPolicy(root, fresh);
+  Object.assign(run, fresh);
+}
+
+/** A verdict from a reviewer that was already at work when the policy was accepted says nothing about the new one. */
+export function refuseOvertakenReview(run, id) {
+  if (run.stages.some((s) => s.overtaken && s.status === 'running' && (s.id === id || s.id === 'revise'))) {
+    throw new FactoryError(`${OVERTAKEN} (start the stage again)`, 2);
+  }
+}
+
 // The stages that produce or rely on evidence.
 const CHECKED_STAGES = ['implement', 'revise', 'verify', 'critique', 'pr'];
 
@@ -228,9 +253,14 @@ export function acceptPolicy(root, run) {
   // Cleared and saved before the copy is replaced: after a crash the run still refuses, and accept is run again.
   run.gate = null;
   run.revert_check = null;
+  run.policy_accepts = (run.policy_accepts ?? 0) + 1;
+  // A run parked for this decision, not at a gate, carries on.
+  if (run.status === 'awaiting_human' && !run.stages.some((s) => s.status === 'gated')) run.status = 'running';
   for (const stage of run.stages) {
+    if (stage.status === 'running' && ['verify', 'critique', 'revise'].includes(stage.id)) stage.overtaken = true;
     if (stage.id !== 'verify' && stage.id !== 'critique') continue;
     stage.verdict = null;
+    stage.iterations = 0; // the rounds spent reviewing under the old policy do not count
     // A skipped one too: the accepted config may make it apply, and `run next` skips it again if not.
     if (['ok', 'gated', 'skipped'].includes(stage.status)) stage.status = 'pending';
   }
@@ -249,6 +279,7 @@ export function startStage(root, run, id) {
   stage.iterations += 1;
   stage.red = 0;
   stage.verdict = null;
+  delete stage.overtaken;
   // New code needs new evidence: nothing from an earlier attempt counts.
   if (id === 'implement' || id === 'revise') {
     run.gate = null;

@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FactoryError, git, writeJson, now } from './util.mjs';
 import { loadConfig } from './config.mjs';
-import { addEvent, blockRun, changedFiles, checkPolicy, fingerprint, runDir, saveRun } from './run.mjs';
+import {
+  addEvent, blockRun, changedFiles, changedPolicy, checkPolicy, fingerprint, isFinished, refuseOvertakenReview,
+  reloadForEvidence, runDir, saveRun,
+} from './run.mjs';
 import { execute, executionMode, isTestFile } from './sandbox.mjs';
 import { ignoreRuntime } from './layout.mjs';
 
@@ -16,7 +19,9 @@ export function verdictLine(r) {
 
 /** Runs the quality gates for a level. Fails closed: anything required that cannot run is MISCONFIGURED. */
 export function runGates(root, level, run = null, { echo = true } = {}) {
-  if (run) checkPolicy(root, run);
+  // A finished run does not stop the gates: they run, but nothing is recorded under a policy it never had.
+  const detached = !!run && isFinished(run) && changedPolicy(root, run).length > 0;
+  if (run && !detached) checkPolicy(root, run);
   const cfg = loadConfig(root);
   if (!['fast', 'full', 'deep'].includes(level)) throw new FactoryError('level must be fast, full or deep');
   const workdir = workdirOf(root, run);
@@ -50,7 +55,8 @@ export function runGates(root, level, run = null, { echo = true } = {}) {
   result.status = result.misconfigured.length ? 'MISCONFIGURED' : result.failed.length ? 'RED' : 'GREEN';
   result.line = verdictLine(result);
 
-  if (run) {
+  if (run && !detached) {
+    reloadForEvidence(root, run);
     const dir = path.join(runDir(root, run.id), 'gates');
     const n = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
     const during = run.stages.find((s) => s.status === 'running')?.id;
@@ -85,6 +91,7 @@ export function revertCheck(root, run) {
   const tests = changed.filter((f) => isTestFile(f, cfg) && fs.existsSync(path.join(run.worktree, f)));
   const code = changed.filter((f) => !isTestFile(f, cfg));
   const done = (result, detail) => {
+    reloadForEvidence(root, run);
     run.revert_check = { result, detail, tests, ts: now(), tree: fingerprint(root, run) };
     saveRun(root, run);
     addEvent(root, run.id, 'revert_check', run.revert_check);
@@ -115,7 +122,8 @@ export function revertCheck(root, run) {
 }
 
 export function recordVerdict(root, run, stageId, verdict, findings) {
-  checkPolicy(root, run);
+  reloadForEvidence(root, run);
+  refuseOvertakenReview(run, stageId);
   const stage = run.stages.find((s) => s.id === stageId);
   if (!stage) throw new FactoryError(`unknown stage ${stageId}`);
   if (!['ACCEPT', 'REJECT'].includes(verdict)) throw new FactoryError('verdict must be ACCEPT or REJECT');

@@ -7931,6 +7931,20 @@ function provideTemplates(root, run, stage) {
   }
 }
 var checkPolicy = (root, run) => requireUnchangedPolicy(root, runDir(root, run.id), run.policy);
+var changedPolicy = (root, run) => policyChanges(root, runDir(root, run.id), run.policy);
+var isFinished = (run) => ["pr_open", "done", "failed"].includes(run.status);
+var OVERTAKEN = "policy was accepted while this was under way; nothing was recorded, run it again";
+function reloadForEvidence(root, run) {
+  const fresh = loadRun(root, run.id);
+  if ((fresh.policy_accepts ?? 0) !== (run.policy_accepts ?? 0)) throw new FactoryError(OVERTAKEN, 2);
+  checkPolicy(root, fresh);
+  Object.assign(run, fresh);
+}
+function refuseOvertakenReview(run, id) {
+  if (run.stages.some((s) => s.overtaken && s.status === "running" && (s.id === id || s.id === "revise"))) {
+    throw new FactoryError(`${OVERTAKEN} (start the stage again)`, 2);
+  }
+}
 var CHECKED_STAGES = ["implement", "revise", "verify", "critique", "pr"];
 function acceptPolicy(root, run) {
   for (const rel of Object.values(liveFiles(root))) {
@@ -7940,9 +7954,13 @@ function acceptPolicy(root, run) {
   if (!files.length) return files;
   run.gate = null;
   run.revert_check = null;
+  run.policy_accepts = (run.policy_accepts ?? 0) + 1;
+  if (run.status === "awaiting_human" && !run.stages.some((s) => s.status === "gated")) run.status = "running";
   for (const stage of run.stages) {
+    if (stage.status === "running" && ["verify", "critique", "revise"].includes(stage.id)) stage.overtaken = true;
     if (stage.id !== "verify" && stage.id !== "critique") continue;
     stage.verdict = null;
+    stage.iterations = 0;
     if (["ok", "gated", "skipped"].includes(stage.status)) stage.status = "pending";
   }
   saveRun(root, run);
@@ -7959,6 +7977,7 @@ function startStage(root, run, id) {
   stage.iterations += 1;
   stage.red = 0;
   stage.verdict = null;
+  delete stage.overtaken;
   if (id === "implement" || id === "revise") {
     run.gate = null;
     run.revert_check = null;
@@ -8978,7 +8997,8 @@ function verdictLine(r) {
   return `FACTORY_GATES: level=${r.level} status=${r.status} passed=${r.passed.length} failed=${r.failed.length} failing=${list(r.failed)} skipped=${list(r.skipped)} misconfigured=${list(r.misconfigured)} exec=${r.exec}`;
 }
 function runGates(root, level, run = null, { echo = true } = {}) {
-  if (run) checkPolicy(root, run);
+  const detached = !!run && isFinished(run) && changedPolicy(root, run).length > 0;
+  if (run && !detached) checkPolicy(root, run);
   const cfg = loadConfig(root);
   if (!["fast", "full", "deep"].includes(level)) throw new FactoryError("level must be fast, full or deep");
   const workdir = workdirOf(root, run);
@@ -9008,7 +9028,8 @@ function runGates(root, level, run = null, { echo = true } = {}) {
   if (!result.passed.length && !result.failed.length && !result.misconfigured.length) result.misconfigured.push("no-gates");
   result.status = result.misconfigured.length ? "MISCONFIGURED" : result.failed.length ? "RED" : "GREEN";
   result.line = verdictLine(result);
-  if (run) {
+  if (run && !detached) {
+    reloadForEvidence(root, run);
     const dir = path10.join(runDir(root, run.id), "gates");
     const n = fs10.existsSync(dir) ? fs10.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
     const during = run.stages.find((s) => s.status === "running")?.id;
@@ -9037,6 +9058,7 @@ function revertCheck(root, run) {
   const tests = changed.filter((f) => isTestFile(f, cfg) && fs10.existsSync(path10.join(run.worktree, f)));
   const code = changed.filter((f) => !isTestFile(f, cfg));
   const done = (result, detail2) => {
+    reloadForEvidence(root, run);
     run.revert_check = { result, detail: detail2, tests, ts: now(), tree: fingerprint(root, run) };
     saveRun(root, run);
     addEvent(root, run.id, "revert_check", run.revert_check);
@@ -9063,7 +9085,8 @@ function revertCheck(root, run) {
   }
 }
 function recordVerdict(root, run, stageId, verdict, findings) {
-  checkPolicy(root, run);
+  reloadForEvidence(root, run);
+  refuseOvertakenReview(run, stageId);
   const stage = run.stages.find((s) => s.id === stageId);
   if (!stage) throw new FactoryError(`unknown stage ${stageId}`);
   if (!["ACCEPT", "REJECT"].includes(verdict)) throw new FactoryError("verdict must be ACCEPT or REJECT");
@@ -11162,7 +11185,10 @@ function statusText2(root) {
   const gated = all.filter((r) => r.status === "awaiting_human");
   const prs = all.filter((r) => r.status === "pr_open");
   const out = ["NEEDS YOU"];
-  for (const r of gated) out.push(line(r, `  \u2192 approve gate "${r.stages.find((s) => s.status === "gated")?.id}"`));
+  for (const r of gated) {
+    const changed = changedPolicy(root, r);
+    out.push(line(r, changed.length ? `  \u2192 policy changed (${changed.join(", ")}): review it, then run policy accept --run ${r.id}` : `  \u2192 approve gate "${r.stages.find((s) => s.status === "gated")?.id}"`));
+  }
   for (const r of prs) out.push(line(r, `  \u2192 review ${r.pr}${r.review ? ` (${r.review})` : ""}`));
   if (!gated.length && !prs.length) out.push("  nothing");
   out.push("", `REVIEW QUEUE ${prs.length}/${cfg.limits.review_queue_max}${prs.length >= cfg.limits.review_queue_max ? "  FULL: new work is refused" : ""}`);

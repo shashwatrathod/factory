@@ -99,7 +99,12 @@ function statusText(root) {
   const gated = all.filter((r) => r.status === 'awaiting_human');
   const prs = all.filter((r) => r.status === 'pr_open');
   const out = ['NEEDS YOU'];
-  for (const r of gated) out.push(line(r, `  → approve gate "${r.stages.find((s) => s.status === 'gated')?.id}"`));
+  for (const r of gated) {
+    const changed = runs.changedPolicy(root, r);
+    out.push(line(r, changed.length
+      ? `  → policy changed (${changed.join(', ')}): review it, then run policy accept --run ${r.id}`
+      : `  → approve gate "${r.stages.find((s) => s.status === 'gated')?.id}"`));
+  }
   for (const r of prs) out.push(line(r, `  → review ${r.pr}${r.review ? ` (${r.review})` : ''}`));
   if (!gated.length && !prs.length) out.push('  nothing');
   out.push('', `REVIEW QUEUE ${prs.length}/${cfg.limits.review_queue_max}${prs.length >= cfg.limits.review_queue_max ? '  FULL: new work is refused' : ''}`);
