@@ -105,10 +105,12 @@ test('board B-22 renderBoard content', () => {
   // Needs you strip: one entry per needs, with the controls on gates.
   assert.ok(html.includes('Needs you (4)'));
   assert.equal((html.match(/data-need="/g) || []).length, 4);
-  assert.equal((html.match(/data-act="approve"/g) || []).length, 2);
-  assert.equal((html.match(/data-act="reject"/g) || []).length, 2);
+  assert.ok(!html.includes('data-act="approve"') && !html.includes('data-act="reject"') && !html.includes('<textarea'));
+  const run = (id) => renderDrawer({ id, board: { card: b.cards.find((c) => c.id === id) } }, newUi());
+  assert.equal((run('b').match(/data-act="approve"/g) || []).length, 1);
+  assert.equal((run('b').match(/data-act="reject"/g) || []).length, 1);
   assert.ok(html.includes('gate_misconfigured: test'));
-  assert.match(html, /href="https:\/\/github\.com\/o\/r\/pull\/1"/);
+  assert.match(run('d'), /href="https:\/\/github\.com\/o\/r\/pull\/1"/);
 
   // Done and the header.
   assert.ok(html.includes('3 older runs hidden'));
@@ -250,10 +252,11 @@ test('board B-25 draft survives re-render', () => {
 
   const b = board({ cards: [card({ id: 'r1', status: 'awaiting_human', state: 'waiting', needs: { kind: 'gate', gate: 'g', artifact: null } })] });
   const drafts = { 'r1/g': 'my <b>draft</b>', 'r2/g': 'other run', 'r1/h': 'other gate', 'app-one-1a2b3c/r1/g': 'central draft' };
-  const single = renderNeeds(b, { apiBase: '/api', drafts });
+  const panel = (apiBase) => renderDrawer({ id: 'r1', board: { card: b.cards[0] } }, newUi({ drafts, draftKey: (r, g) => draftKey(apiBase, r, g) }));
+  const single = panel('/api');
   assert.match(single, /<textarea[^>]*>my &lt;b&gt;draft&lt;\/b&gt;<\/textarea>/);
   for (const text of ['other run', 'other gate', 'central draft']) assert.ok(!single.includes(text), text);
-  const central = renderNeeds(b, { apiBase: CENTRAL, drafts });
+  const central = panel(CENTRAL);
   assert.match(central, /<textarea[^>]*>central draft<\/textarea>/);
   assert.ok(!central.includes('my &lt;b&gt;'));
   assert.ok(central.includes('data-key="app-one-1a2b3c/r1/g"'));
@@ -267,7 +270,7 @@ test('board B-25 draft survives re-render', () => {
   assert.ok(held.head.innerHTML.includes('demo'));
   const free = regions();
   paint(b, { apiBase: '/api', drafts }, free, 'BODY');
-  assert.ok(free.needs.innerHTML.includes('my &lt;b&gt;draft'));
+  assert.ok(free.needs.innerHTML.includes('data-need="r1"'));
   assert.equal(free.banner.innerHTML, '');
 });
 

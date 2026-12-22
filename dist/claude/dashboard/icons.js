@@ -26,6 +26,18 @@ const SHAPES = {
   skip: () => line('M4 7h6'),
 };
 
+/** A card's state as `[glyph kind, accessible name, one line of text]`; the text is not escaped. */
+export function cardState(c) {
+  const text = c.live?.text;
+  if (c.state === 'done') return ['done', 'Done', ''];
+  if (c.state === 'waiting') return ['need', 'Needs you', text || (c.needs?.gate ? `Approve the ${c.needs.gate}` : 'Waiting for you')];
+  if (c.state === 'pr') return ['pr', 'Needs your review', text || 'Review the pull request'];
+  if (c.state === 'blocked' || c.state === 'failed') return ['blocked', 'Stopped', text || (c.needs?.reason ? `Stopped: ${c.needs.reason}` : 'Stopped')];
+  if (c.live?.running > 0) return ['running', 'Running', text || 'Running'];
+  if (c.live?.stale > 0) return ['quiet', 'No signal', text || 'No signal'];
+  return ['idle', 'No agent running', text || 'No agent running'];
+}
+
 /** `label` is the accessible name; without one the glyph is decoration and its parent carries the name. */
 export function glyph(kind, label = '', frac) {
   const name = label ? `role="img" aria-label="${label}"><title>${label}</title>` : 'aria-hidden="true">';

@@ -5,7 +5,7 @@
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
-const VIEWS = ['runs'];
+const VIEWS = ['runs', 'inbox']; // the first is the start page
 
 const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 
@@ -27,11 +27,13 @@ export const tabTitle = (name, needs) => `${needs ? `(${needs}) ` : ''}${name ? 
 
 const ICON_RUNS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="2.5" width="3.4" height="11" rx="1"/><rect x="6.6" y="2.5" width="3.4" height="7" rx="1"/><rect x="11.2" y="2.5" width="2.8" height="9" rx="1"/></svg>';
 
+const ICON_INBOX = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.5 4 3h8l2 6.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></svg>';
+
 /** The sidebar's views for one project; nothing on All projects, because they belong to one project. */
-export function renderMenu({ all = false, project = null, cards = [] }) {
+export function renderMenu({ all = false, project = null, cards = [], view = VIEWS[0] }) {
   if (all) return '';
-  const open = cards.filter((c) => c.state !== 'done').length;
-  return `<a class="item on" data-k="v-runs" aria-current="page" href="${esc(formatAddress({ project }))}">${ICON_RUNS}Runs${open ? `<span class="n">${open}</span>` : ''}</a>`;
+  const item = (id, icon, label, n) => `<a class="item${view === id ? ' on' : ''}" data-k="v-${id}"${view === id ? ' aria-current="page"' : ''} href="${esc(formatAddress({ project, view: id }))}">${icon}${label}${n ? `<span class="n">${n}</span>` : ''}</a>`;
+  return item('inbox', ICON_INBOX, 'Inbox', cards.filter((c) => c.needs).length) + item('runs', ICON_RUNS, 'Runs', cards.filter((c) => c.state !== 'done').length);
 }
 
 /** The server's answer to a token it does not know. */

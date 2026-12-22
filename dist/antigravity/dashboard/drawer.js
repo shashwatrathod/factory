@@ -4,6 +4,8 @@
 // markdown.js is only needed for the Documents tab, so it is never imported statically (a failed static import
 // would stop the whole board): `loadMarkdown` fetches it on demand.
 
+import { cardState, glyph } from './icons.js';
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 const https = (u) => (typeof u === 'string' && u.startsWith('https://') ? u : null);
@@ -29,7 +31,7 @@ const nowOf = (ui) => (typeof ui.now === 'function' ? ui.now() : ui.now ?? Date.
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}</tbody></table></div>`;
 
 /** The drawer's own state: what the operator chose, kept across re-renders. */
-export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, ...over });
+export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, inline: false, wide: false, sec: {}, sending: false, refusal: '', decided: null, copied: false, ...over });
 
 // ---- documents ---------------------------------------------------------------------------------
 
@@ -110,6 +112,7 @@ function stateChip(a, now) {
 
 function agentsTab(b, ui, now) {
   if (ui.agent) {
+    // One agent is all the tab shows; "What happened" belongs to the list.
     const got = ui.agentData?.id === ui.agent ? ui.agentData : null;
     const back = '<button data-back="1">← Agents</button>';
     if (!got) return `<p>${back}</p><p class="empty">Loading…</p>`;
@@ -142,16 +145,17 @@ export function renderAgentDetail(a, ui = {}) {
   const items = a.did?.items || [];
   const did = items.length ? `<small>showing ${items.length} of ${esc(a.did.total)}</small>${pre(items.map((i) => `${i.tool} ${i.target}`.trim()).join('\n'))}` : '<p class="empty">No tool use recorded.</p>';
   const files = [list('edited', a.files?.edited), list('read', a.files?.read)].join('') || '<p class="empty">No files recorded.</p>';
+  const folded = (key, title, body) => `<details${ui.sec?.[key] ? ' open' : ''}><summary data-sec="${key}">${title}</summary>\n${body}</details>`;
   const t = a.tokens;
   const tokens = t ? table(['input', 'output', 'cache read', 'cache write 5m', 'cache write 1h'], [`<tr>${['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h'].map((k) => `<td>${Number(t[k] || 0).toLocaleString('en-US')}</td>`).join('')}</tr>`]) : '';
   return `<div class="agent"><p><button data-back="1">← Agents</button> <b>${esc(a.agent)}</b> ${state}</p>
 <p class="meta">${esc(a.stage ?? '')} · model ${seen} · ${a.ms ? duration(a.ms) : '—'}</p>
 ${(a.unavailable || []).map((r) => `<p class="notice">Not available: ${esc(r)}</p>`).join('\n')}
 ${section('Asked', says(a.asked, 'Not available.'))}
-${section('Did', did)}
-${section('Files', files)}
 ${section('Report', says(a.report, 'Not available.'))}
-${section('Tokens', `<p class="est">Cost ${typeof a.usd === 'number' ? money(a.usd) : 'unknown'} · estimate</p>${tokens}`)}</div>`;
+${folded('did', 'Did', did)}
+${folded('files', 'Files', files)}
+${folded('tokens', 'Tokens', `<p class="est">Cost ${typeof a.usd === 'number' ? money(a.usd) : 'unknown'} · estimate</p>${tokens}`)}</div>`;
 }
 
 function gatesTab(d, b) {
@@ -159,8 +163,8 @@ function gatesTab(d, b) {
   const rounds = (b.rounds || []).map((r) => `<div class="row"><b>${d.slices > 1 ? `slice ${esc(r.slice)} · ` : ''}round ${esc(r.round)}</b>${['gate', 'verifier', 'critic'].map((k) => chip(`${k} ${r[k]?.result || 'pending'}`, resultClass(r[k]?.result))).join('')}</div>`);
   const out = [
     ...rounds,
+    ...(d.history || []).map((v) => `<div class="finding"><b>${esc(v.stage)}: ${esc(v.data?.verdict)}</b> <small>${esc(where({ ts: v.ts, slice: v.data?.slice }))}</small><p>${esc(v.data?.findings || '')}</p></div>`),
     ...(d.verdicts || []).map((v) => `<div><small>${esc(where(v))}</small><pre class="verdict">${esc(v.line)}</pre></div>`),
-    ...(d.history || []).map((v) => `<div class="card"><b>${esc(v.stage)}: ${esc(v.data?.verdict)}</b> <small>${esc(where({ ts: v.ts, slice: v.data?.slice }))}</small><p>${esc(v.data?.findings || '')}</p></div>`),
     d.revert_check ? `<pre class="verdict">REVERT_CHECK: ${esc(d.revert_check.result)} (${esc(d.revert_check.detail)})</pre>` : '',
     ...(d.gates || []).map((g) => `<p>Approval "${esc(g.name)}": ${esc(g.status)}${g.by ? ` by ${esc(g.by)}` : ''}${g.comment ? ` — ${esc(g.comment)}` : ''}</p>`),
   ].filter(Boolean);
@@ -219,22 +223,62 @@ function pipeline(stages) {
 
 // ---- the drawer --------------------------------------------------------------------------------
 
-/** What the run waits for, with the same controls as the Needs-you strip (they share its comment draft). */
-function needsBlock(d, card, ui) {
+/**
+ * "What happened", newest first, from what is complete: the stages' own times, the verdicts and the approvals
+ * (not `events`, which is cut at 300, except for `guard.blocked`).
+ */
+function happened(d) {
+  const out = [];
+  const add = (ts, kind, text) => { if (ts && !Number.isNaN(ms(ts))) out.push({ ts, kind, text }); };
+  for (const s of d.stages || []) {
+    if (!s.ended) add(s.started, 'running', `${s.id} started`);
+    else if (s.status === 'failed') add(s.ended, 'rejected', `${s.id} failed`);
+    else if (s.status === 'skipped') add(s.ended, 'skip', `${s.id} skipped`);
+    // A gated stage is told by its approval.
+    else if (s.status === 'ok') add(s.ended, 'ok', `${s.id} finished`);
+  }
+  const rounds = {};
+  for (const v of d.history || []) {
+    const key = `${v.stage}/${v.data?.slice}`;
+    rounds[key] = (rounds[key] || 0) + 1;
+    const rejected = v.data?.verdict === 'REJECT';
+    const why = rejected ? String(v.data?.findings || '').split('\n')[0].slice(0, 160) : '';
+    add(v.ts, rejected ? 'rejected' : 'ok', `${v.stage}: ${rejected ? 'rejected' : 'accepted'} round ${rounds[key]}${why ? `: ${why}` : ''}`);
+  }
+  for (const g of d.gates || []) {
+    add(g.requested, 'need', `${g.name} waiting for approval`);
+    if (g.status === 'approved' || g.status === 'rejected') add(g.decided, g.status === 'approved' ? 'ok' : 'rejected', `${g.by || 'you'} ${g.status === 'approved' ? 'approved' : 'asked for changes to'} ${g.name}`);
+  }
+  for (const e of d.events || []) if (e.type === 'guard.blocked') add(e.ts, 'blocked', `Blocked a tool call: ${e.data?.reason || e.data?.tool || ''}`);
+  if (!out.length) return '';
+  const items = out.sort((a, b) => ms(b.ts) - ms(a.ts)).map((x) => `<li><time>${esc(new Date(x.ts).toLocaleTimeString())}</time>${glyph(x.kind)}<span>${esc(x.text)}</span></li>`);
+  return `<h4>What happened</h4>\n<ol class="feed">${items.join('\n')}</ol>`;
+}
+
+const DECIDED = { approve: 'Approved.', reject: 'Changes requested.' };
+const requestedAt = (d, gate) => (d.gates || []).find((g) => g.name === gate)?.requested ?? '';
+
+/** The bar at the foot of the panel: what the run needs from the operator, or what was just decided. */
+function decideBar(d, card, ui) {
   const n = card?.needs;
+  const done = ui.decided;
+  if (done && (!n || (n.kind === 'gate' && done.key === `${n.gate}/${requestedAt(d, n.gate)}`))) return `<div class="decide"><p role="status">${done.text}</p></div>`;
   if (!n) return '';
   if (n.kind === 'gate') {
     const key = (ui.draftKey || ((run, gate) => `${run}/${gate}`))(d.id, n.gate);
-    const at = `data-run="${esc(d.id)}" data-gate="${esc(n.gate)}"`;
-    return `<div class="need"><span class="what">approve ${esc(n.gate)}</span>${n.artifact ? ` <span class="from">${esc(n.artifact)}</span>` : ''}
+    const at = `data-run="${esc(d.id)}" data-gate="${esc(n.gate)}"${ui.sending ? ' disabled=""' : ''}`;
+    return `<div class="decide">${n.artifact ? `<small>${esc(n.artifact)}</small>` : ''}
 <textarea rows="2" data-key="${esc(key)}" aria-label="Comment" placeholder="Comment (required to request changes)">${esc((ui.drafts || {})[key] || '')}</textarea>
-<div class="row"><button class="pri" data-act="approve" ${at}>Approve</button><button data-act="reject" ${at}>Request changes</button></div></div>`;
+${ui.refusal ? `<p class="err" role="alert">${esc(ui.refusal)}</p>` : ''}<div class="row"><button class="pri" data-act="approve" ${at}>Approve ${esc(n.gate)}</button><button data-act="reject" ${at}>Request changes</button></div></div>`;
   }
   if (n.kind === 'pr') {
     const link = https(n.url);
-    return `<div class="need"><span class="what">review PR</span> ${link ? `<a href="${esc(link)}" target="_blank" rel="noreferrer">Open on GitHub</a>` : ''}${[link ? null : n.url, n.command].filter(Boolean).map((t) => ` <code>${esc(t)}</code>`).join('')}</div>`;
+    if (link) return `<div class="decide"><div class="row"><a class="btn pri" data-k="gh" href="${esc(link)}" target="_blank" rel="noreferrer">Review on GitHub</a></div></div>`;
+    const text = n.command || n.url || '';
+    const copy = text ? `<code>${esc(text)}</code> <button data-copy="${esc(text)}">${ui.copied ? 'Copied' : 'Copy'}</button>` : 'No pull request link was recorded.';
+    return `<div class="decide"><div class="row">${n.url && n.command ? `<code>${esc(n.url)}</code> ` : ''}${copy}</div></div>`;
   }
-  return `<div class="need"><span class="what bad">${esc(card.state)}</span> ${esc(n.reason || '')}</div>`;
+  return `<div class="decide"><p class="bad">${esc(n.reason || 'Stopped')}</p><p>To continue this run, use <code>/factory:resume</code> in Claude Code.</p></div>`;
 }
 
 /**
@@ -248,16 +292,27 @@ export function renderDrawer(d, ui = {}) {
   Object.assign(ui, { files: sel.files, gateSeen: sel.gateSeen });
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'agents';
   const now = nowOf(ui);
-  const body = { agents: () => agentsTab(b, ui, now), documents: () => docsTab(sel, ui), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
+  const body = { agents: () => agentsTab(b, ui, now) + (ui.agent ? '' : happened(d)), documents: () => docsTab(sel, ui), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
   const arch = typeof d.arch_needed === 'boolean' ? `${d.arch_needed ? '' : 'no '}design discussion needed` : null;
-  const facts = [d.id, d.branch, card.stage, d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, d.unattended ? 'unattended' : null, arch].filter(Boolean).join(' · ');
+  const facts = [d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, card.round > 1 ? `round ${card.round}` : null, d.unattended ? 'unattended' : null, arch].filter(Boolean).join(' · ');
   const title = card.title || d.task;
-  return `<div class="d-head"><b class="title">${card.issue ? `#${esc(card.issue)} ` : ''}${esc(title)}</b>${chip(d.status)}<button class="close" data-close="1" aria-label="Close">×</button></div>
-${taskBlock(d.task, title, ui.fullTask)}<p class="meta">${esc(facts)}</p>${pipeline(d.stages)}
-${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : ''}${d.reason ? `<p class="banner">${esc(d.reason)}</p>` : ''}${needsBlock(d, card, ui)}
+  const [kind, name] = cardState(card);
+  const stopped = card.state === 'blocked' || card.state === 'failed';
+  const reason = d.reason || (stopped ? card.needs?.reason : null);
+  const sum = reason ? `<p class="d-sum bad">${esc(reason)}</p>` : card.status_line?.text ? `<p class="d-sum">${esc(card.status_line.text)}</p>` : '';
+  // Beside the Inbox list the panel is part of the page: it has nothing to close or widen.
+  const controls = ui.inline ? '' : `<button class="expand" data-expand="1" aria-pressed="${!!ui.wide}">Expand</button><button class="close" data-close="1" aria-label="Close">×</button>`;
+  return `<div class="d-top">${card.state ? glyph(kind, name) : ''}${card.issue ? `<span>#${esc(card.issue)}</span>` : ''}<code class="branch" title="${esc(d.id)}">${esc(d.branch || d.id)}</code><span class="r"></span>${controls}</div>
+<div class="d-head"><b class="title">${esc(title)}</b></div>
+${sum}${taskBlock(d.task, title, ui.fullTask)}${facts ? `<p class="meta">${esc(facts)}</p>` : ''}${pipeline(d.stages)}
+${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : ''}
 <nav class="row tabs" role="tablist">${TABS.map(([k, label]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-tab="${k}">${label}</button>`).join('')}</nav>
-<div class="d-body" role="tabpanel">${body}</div>`;
+<div class="d-body" role="tabpanel">${body}</div>${decideBar(d, card, ui)}`;
 }
+
+const CONTROLS = 'button,a,summary,textarea,tr[data-agent]';
+/** Which control this is, whatever a redraw did to the element: its data attributes say it. */
+const identity = (node) => JSON.stringify(Object.entries(node?.dataset || {}).sort());
 
 // ---- the controller ------------------------------------------------------------------------------
 
@@ -267,7 +322,7 @@ ${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.n
  * clicks arrive as `click(dataset)`, and `fail(id, message)` reports that the run could not be loaded.
  * After `stop()` it requests and writes nothing, and answers still in flight are dropped.
  */
-export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold = () => false, onClose = () => {}, loadMarkdown: load = loadMarkdown }) {
+export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold = () => false, onClose = () => {}, loadMarkdown: load = loadMarkdown, copy = (text) => navigator.clipboard.writeText(text) }) {
   let [stopped, run, detail, gen, columns, markdown] = [false, null, null, 0, [], undefined];
   let [ui, asking] = [newUi(), null];
   const fresh = () => newUi({ drafts, draftKey: keyOf, columns, now, markdown });
@@ -275,11 +330,19 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   function paint(active = false) {
     if (stopped || !run || (!active && hold())) return;
     if (!active) ui.scroll = el.scrollTop;
+    const held = el.ownerDocument?.activeElement;
+    const had = held && held !== el && el.contains?.(held) ? identity(held) : null;
+    el.className = ui.inline ? 'drawer inline' : ui.wide ? 'drawer wide' : 'drawer';
     // Without a run yet there is still a way to close the panel.
     el.innerHTML = detail ? renderDrawer(detail, ui)
-      : `<div class="d-head"><b class="title">Run</b><button class="close" data-close="1" aria-label="Close">×</button></div>${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
+      : `<div class="d-head"><b class="title">Run</b>${ui.inline ? '' : '<button class="close" data-close="1" aria-label="Close">×</button>'}</div>${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
     for (const r of el.querySelectorAll?.('tr[data-agent]') || []) r.tabIndex = 0; // agent rows are reachable by keyboard
     el.scrollTop = ui.scroll;
+    if (had) {
+      // The same control gets the focus back; one that is gone leaves it in the panel.
+      const same = [...(el.querySelectorAll?.(CONTROLS) || [])].find((n) => identity(n) === had);
+      if (same) same.focus({ preventScroll: true }); else el.focus?.({ preventScroll: true });
+    }
   }
 
   /** Fetches the shown documents or log again, and repaints only when their text changed. */
@@ -307,7 +370,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   /** Asks for one agent's detail; the answer is dropped when the drawer moved on, closed or stopped. */
   async function openAgent(id) {
     const [mine, id0] = [gen, run];
-    [ui.agent, ui.agentData] = [id, null];
+    [ui.agent, ui.agentData, ui.sec] = [id, null, {}];
     paint(true);
     let v;
     try { v = { id, data: await api(`${apiBase}/runs/${encodeURIComponent(id0)}/agents/${encodeURIComponent(id)}`) }; } catch (e) { v = { id, error: e.message }; }
@@ -331,19 +394,50 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   const close = () => { gen++; [run, detail] = [null, null]; el.hidden = true; el.innerHTML = ''; };
   return {
     setColumns(c) { columns = c || []; ui.columns = columns; },
-    open(id) {
+    /** `tab: 'auto'` picks the tab that helps decide, once the run is known. An inline panel takes no focus. */
+    open(id, { inline = false, tab = 'agents' } = {}) {
       if (stopped || id === run) return;
       gen++;
       [run, detail, ui] = [id, null, fresh()];
+      Object.assign(ui, { inline, tab });
       el.hidden = false;
       paint(true);
-      el.focus?.();
+      if (!inline) el.focus?.();
     },
     show(d) {
       if (stopped || !run || d?.id !== run) return;
       [detail, ui.failed] = [d, ''];
+      if (ui.tab === 'auto') {
+        const kind = d.board?.card?.needs?.kind;
+        ui.tab = kind === 'gate' ? 'documents' : kind ? 'gates' : 'agents';
+      }
       paint();
       sync();
+    },
+    setInline(inline) {
+      if (stopped || !run) return;
+      ui.inline = inline;
+      paint(true);
+    },
+    /** False while a decision on this run is on its way, so a second press sends nothing. */
+    sending(id) {
+      if (stopped || id !== run || ui.sending) return false;
+      [ui.sending, ui.refusal] = [true, ''];
+      return true;
+    },
+    decided(id, gate, decision, resumed) {
+      if (stopped || id !== run || !detail) return;
+      const then = resumed ? 'The run is continuing.' : 'Continue in your Claude Code session.';
+      [ui.sending, ui.decided] = [false, { key: `${gate}/${requestedAt(detail, gate)}`, text: `${DECIDED[decision]} ${then}` }];
+      paint(true);
+    },
+    refused(id, message) {
+      if (stopped || id !== run) return;
+      [ui.sending, ui.refusal] = [false, message];
+      paint(true);
+      const box = el.querySelectorAll?.('textarea')?.[0];
+      box?.focus();
+      box?.setSelectionRange?.(box.value.length, box.value.length);
     },
     note(message) {
       if (stopped || !run || ui.note === message) return;
@@ -361,6 +455,14 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       if (data.agent !== undefined) { openAgent(String(data.agent)); return; }
       // The summary element opens itself; only the choice is remembered for the next redraw.
       if (data.task !== undefined) { ui.fullTask = !ui.fullTask; return; }
+      if (data.sec !== undefined) { ui.sec[data.sec] = !ui.sec[data.sec]; return; }
+      if (data.expand !== undefined) { ui.wide = !ui.wide; ui.scroll = el.scrollTop; paint(true); return; }
+      if (data.copy !== undefined) {
+        const mine = gen;
+        // Without clipboard access the command stays on screen to select.
+        Promise.resolve().then(() => copy(data.copy)).then(() => { if (!stopped && mine === gen) { ui.copied = true; paint(); } }, () => {});
+        return;
+      }
       if (data.containers !== undefined) {
         const box = (ui.containers ??= { open: false });
         box.open = !box.open;
