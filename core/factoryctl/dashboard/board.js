@@ -420,7 +420,9 @@ function mountEconomics({ apiBase, api, all = false }) {
  * Wires the DOM for one project's `apiBase`; returns `{ go, stop }`. `go(run)` opens or closes the panel to match the
  * address, `stop()` stops the view and clears what it drew.
  */
-function mountProject(apiBase) {
+function mountProject(apiBase, name) {
+  // The tab is named at once; the board brings the count.
+  document.title = tabTitle(name, 0);
   const token = tokenOf();
   const project = projectOf(apiBase);
   const drafts = (window.factoryDrafts ||= {});
@@ -438,12 +440,14 @@ function mountProject(apiBase) {
     await ctl.showOlder(quiet);
     asking = false;
   };
+  // True while the panel follows the address (Back, a reload): writing it then would add history entries.
+  let following = false;
   /** Keeps the address, the selected card and the refetched run in step with the panel. */
   const setRun = (id) => {
     selected = id;
     if (id) ctl.openRun(id); else ctl.closeRun();
     const hash = formatAddress({ project, run: id });
-    if (location.hash !== hash) location.hash = hash;
+    if (!following && location.hash !== hash) location.hash = hash;
     redraw();
   };
   const openRun = (id) => {
@@ -514,8 +518,10 @@ function mountProject(apiBase) {
     for (const el of document.querySelectorAll('[data-base]')) el.textContent = duration(Number(el.dataset.base) + Date.now() + offset - Number(el.dataset.at));
   }, 1000);
   const go = (run) => {
+    following = true;
     if (run) openRun(run);
     else drawer.close();
+    following = false;
   };
   // The address may name a run already (a reload or a bookmark): ask for it with the first board.
   go(parseAddress(location.hash).run);
@@ -583,7 +589,7 @@ async function boot() {
     if (next.key === key) { view.go(parseAddress(location.hash).run); return; }
     // A switch stops the old view first: its stream, timers, drawer and banner are gone before the new one starts.
     view?.stop();
-    [key, view] = [next.key, next.all ? mountAll(setPayload) : mountProject(next.apiBase)];
+    [key, view] = [next.key, next.all ? mountAll(setPayload) : mountProject(next.apiBase, model.items.find((i) => i.active)?.name)];
   };
   const setPayload = (p) => { payload = p; route(); };
   // If the list cannot be loaded the All view shows the error (single-project servers always answer).

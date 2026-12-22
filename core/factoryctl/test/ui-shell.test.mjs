@@ -49,7 +49,14 @@ async function page(t, tag, routes, { hash = '', mode = 'single' } = {}) {
   const saved = {};
   const put = (name, value) => { saved[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
   const doc = { title: '', getElementById: (id) => (els[id] ??= make(id)), createElement: () => { const el = make('new'); made.push(el); return el; }, body: { append() {} }, querySelectorAll: () => [], activeElement: null };
-  const loc = { search: '?t=tok', hash };
+  // Like a browser's: assigning a new hash adds an entry and drops the ones ahead; `back` only moves.
+  const history = [hash];
+  let at = 0;
+  const loc = {
+    search: '?t=tok',
+    get hash() { return history[at]; },
+    set hash(v) { if (v !== history[at]) { history.splice(++at, history.length, v); } },
+  };
   put('document', doc);
   put('location', loc);
   put('window', { addEventListener: (name, fn) => { win[name] = fn; } });
@@ -71,7 +78,8 @@ async function page(t, tag, routes, { hash = '', mode = 'single' } = {}) {
     await flush();
   };
   return {
-    els, urls, doc, loc, click, win,
+    els, urls, doc, loc, click, win, history,
+    back: async () => { at--; win.hashchange(); await flush(); },
     stream: () => stream,
     drawer: () => made.at(-1),
     go: async (next) => { loc.hash = next; win.hashchange(); await flush(); },
@@ -294,6 +302,36 @@ test('ui B-15 address and title', async (t) => {
   assert.equal(p.drawer().hidden, true);
   await p.go('#v=runs&run=r1'); // Forward
   assert.equal(p.drawer().hidden, false);
+});
+
+test('ui B-15 Back closes a run without rewriting history', async (t) => {
+  const routes = (url) => (url.endsWith('/board') ? json(board({ cards: [card()] })) : url.endsWith('/runs/r1') ? json(detail()) : json({}));
+  for (const [tag, mode, start] of [['back-empty', 'single', ''], ['back-project', 'central', `#p=${APP}`]]) {
+    await t.test(tag, async (s) => {
+      const p = await page(s, tag, routes, { hash: start, mode });
+      await p.click(p.els.cols, 'article.card[data-run]', { run: 'r1' });
+      const opened = p.loc.hash;
+      assert.ok(opened.endsWith('v=runs&run=r1'), opened);
+      await p.back();
+      assert.equal(p.drawer().hidden, true);
+      assert.deepEqual(p.history, [start, opened], 'Back adds nothing and Forward is kept');
+      assert.equal(p.loc.hash, start);
+    });
+  }
+  await t.test('an address without a view', async (s) => {
+    const p = await page(s, 'back-noview', routes, { hash: '#run=r1' });
+    assert.equal(p.drawer().hidden, false);
+    assert.deepEqual(p.history, ['#run=r1'], 'following an address does not write it');
+  });
+});
+
+test('ui B-15 a project switch retitles the tab before the board arrives', async (t) => {
+  const p = await page(t, 'retitle', () => json({ error: 'boom' }, 500), { hash: `#p=${APP}`, mode: 'central' });
+  assert.equal(p.doc.title, 'demo · Factory', 'named although the board failed');
+  p.doc.title = '(3) other · Factory';
+  await p.go('#all');
+  await p.go(`#p=${APP}`);
+  assert.equal(p.doc.title, 'demo · Factory');
 });
 
 test('ui B-16 odd addresses', async (t) => {
