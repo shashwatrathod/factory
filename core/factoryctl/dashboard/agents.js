@@ -122,9 +122,16 @@ function lane(a, tl, events) {
 function axis(tl) {
   if (!tl) return '';
   const text = (x, anchor, label) => `<text x="${x}" y="14" text-anchor="${anchor}">${esc(label)}</text>`;
+  // A break's label sits over it, except near either end, where it moves clear of the label there.
+  const pause = (b) => {
+    const mid = b.x + b.width / 2;
+    if (mid > 80) return text(pc(Math.min(b.x, 88)), 'end', b.label);
+    if (mid < 24) return text(pc(Math.max(b.x + b.width, 24)), 'start', b.label);
+    return text(pc(mid), 'middle', b.label);
+  };
   const scale = [
     text('0', 'start', tl.live ? `${short(tl.end - tl.start)} ago` : clock(tl.start)),
-    ...tl.breaks.map((b) => text(pc(b.x + b.width / 2), 'middle', b.label)),
+    ...tl.breaks.map(pause),
     text('100%', 'end', tl.live ? 'now' : clock(tl.end)),
   ].join('');
   return `<li class="arow axis" aria-hidden="true"><span></span><span class="lanebox"><svg class="lane" width="100%" height="20">${scale}</svg></span><span class="last">Last action</span><span class="time">Time</span><span class="usd">Cost</span></li>`;
@@ -190,7 +197,7 @@ export function renderAgents(board, { runs, now }) {
   const all = running(board);
   if (!all.length) return '<div class="none"><b>No agents working</b><p class="empty">Agents appear here while a run is in progress.</p></div>';
   const sum = (key) => all.reduce((n, c) => n + (c.live?.[key] || 0), 0);
-  const stats = `<p class="stats"><span><b>${sum('running')}</b> working</span><span><b>${sum('stale')}</b> quiet for over 10 min</span><span><b>${all.length}</b> runs in progress</span></p>`;
+  const stats = `<p class="stats"><span><b>${sum('running')}</b> working</span><span><b>${sum('stale')}</b> quiet for over 10 min</span><span><b>${all.length}</b> run${all.length === 1 ? '' : 's'} in progress</span></p>`;
   const sections = shownRuns(board).map((c) => runSection(c, runs.get(c.id), { columns: board.columns || [], now }));
   const hidden = all.length - MAX_RUNS;
   const more = hidden > 0 ? `<p class="older">${hidden} more running run${hidden === 1 ? '' : 's'} not shown</p>` : '';

@@ -13,6 +13,8 @@ import { buildOverview, loadBoards, renderOverview } from './projects.js';
 import { BAD_TOKEN, errorText, formatAddress,parseAddress, renderMenu, stoppedText, tabTitle } from './shell.js';
 
 const MIN_GAP_MS = 1000;
+// How often the Agents view asks again while something runs: a silent agent sends no stream message.
+const AGENTS_EVERY_MS = 30000;
 const CHIPS = [['gate', 'Gate'], ['verifier', 'Verifier'], ['critic', 'Critic']];
 const CHECK_GLYPHS = { PASS: 'ok', REJECT: 'rejected', skipped: 'skip' };
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -224,6 +226,26 @@ function refocus(el, k) {
 function drawColumns(el, board, ctx) {
   el.innerHTML = ctx.agents ? renderAgents(board, { runs: ctx.agents, now: nowOf(board, ctx) }) : renderColumns(board, ctx);
   refocus(el, ctx.focused);
+}
+
+/**
+ * Brings the children of `from` up to those of `to` by changing only text and attributes, so buttons, focus,
+ * selection and tooltips stay. False when the two differ in shape.
+ */
+export function morph(from, to) {
+  const [a, b] = [from.childNodes, to.childNodes];
+  if (a.length !== b.length) return false;
+  return [...a].every((x, i) => {
+    const y = b[i];
+    if (x.nodeName !== y.nodeName) return false;
+    if (x.nodeType !== 1) {
+      if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue;
+      return true;
+    }
+    for (const { name } of [...x.attributes]) if (!y.hasAttribute(name)) x.removeAttribute(name);
+    for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
+    return morph(x, y);
+  });
 }
 
 // ---- requests and decisions -----------------------------------------------------------------------
@@ -543,8 +565,30 @@ function mountProject(apiBase, name) {
     api: makeApi(token, (url, init) => fetch(url, init)), keyOf: (run, gate) => draftKey(apiBase, run, gate),
     hold: () => shouldHoldRender(document.activeElement?.tagName),
   });
+  // When the board was last asked for or received, and whether the stream is lost.
+  let [fetched, lost] = [Date.now(), false];
+  /** Each second in the Agents view while a run is running: ages and bars move on, and every 30s it asks again. */
+  const advance = () => {
+    if (current !== 'agents' || !last?.cards?.some((c) => c.status === 'running')) return;
+    if (Date.now() - fetched >= AGENTS_EVERY_MS) {
+      fetched = Date.now();
+      ctl.refresh();
+    }
+    if (lost) return; // what is shown says when it was shown
+    const html = renderAgents(last, { runs: details, now: Date.now() + offset });
+    if (regions.cols.childNodes) {
+      const next = document.createElement('template');
+      next.innerHTML = html;
+      if (morph(regions.cols, next.content)) return;
+      if (down) return; // a redraw would replace the button under the pointer
+    }
+    const k = document.activeElement?.dataset?.k;
+    regions.cols.innerHTML = html;
+    refocus(regions.cols, k);
+  };
   const view = {
     board(board) {
+      fetched = Date.now();
       offset = ms(board.server_now) - Date.now();
       drawer.setColumns(board.columns);
       econ.refresh();
@@ -571,7 +615,10 @@ function mountProject(apiBase, name) {
     runError: (id, message) => drawer.fail(id, errorText(message)),
     error(message) { showError(message); drawer.note(errorText(message)); },
     banner: showError,
-    live(state) { showLive(state, last ? ms(last.server_now) : null); },
+    live(state) {
+      lost = state === 'disconnected';
+      showLive(state, last ? ms(last.server_now) : null);
+    },
     closeDrawer: () => { drawer.stop(); econ.stop(); },
   };
   ctl = createController({ apiBase, token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts, now: Date.now, setTimeout: (f, n) => setTimeout(f, n), clearTimeout: (t) => clearTimeout(t) });
@@ -662,6 +709,7 @@ function mountProject(apiBase, name) {
   const tick = setInterval(() => {
     for (const el of document.querySelectorAll('[data-since]')) el.textContent = duration(Date.now() + offset - ms(el.dataset.since));
     for (const el of document.querySelectorAll('[data-base]')) el.textContent = duration(Number(el.dataset.base) + Date.now() + offset - Number(el.dataset.at));
+    advance();
   }, 1000);
   const go = ({ view: next, run }) => {
     const switched = next !== current;

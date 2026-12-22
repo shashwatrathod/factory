@@ -62,16 +62,19 @@ async function page(t, tag, routes, { hash = '#v=agents', mode = 'single' } = {}
   const put = (name, value) => { saved[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
   const doc = { title: '', getElementById: (id) => (els[id] ??= make(id)), createElement: () => { const el = make('new'); made.push(el); return el; }, body: { append() {} }, querySelectorAll: () => [], activeElement: null };
   const urls = [];
+  const sent = []; // when each request was made
   let stream = null;
+  let tick = null;
   put('document', doc);
   put('location', loc);
   put('window', win);
-  put('EventSource', class { constructor() { stream = this; } addEventListener() {} close() {} });
-  put('setInterval', () => 0);
+  put('EventSource', class { constructor() { stream = this; this.on = {}; } addEventListener(name, fn) { this.on[name] = fn; } close() {} });
+  put('setInterval', (fn, every) => { if (every === 1000) tick = fn; return 0; });
   put('clearInterval', () => {});
   put('fetch', async (url) => {
     if (url === '/api/projects') return json({ mode, server_now: NOW, projects: [{ id: APP, name: 'demo', available: true }] });
     urls.push(url);
+    sent.push(Date.now());
     return routes(url);
   });
   t.after(async () => {
@@ -87,7 +90,9 @@ async function page(t, tag, routes, { hash = '#v=agents', mode = 'single' } = {}
     await flush();
   };
   return {
-    els, doc, loc, urls, click, history, win,
+    els, doc, loc, urls, sent, click, history, win,
+    stream: () => stream,
+    tick: async () => { tick(); await flush(); },
     panel: () => made.at(-1),
     go: async (next) => { loc.hash = next; for (const fn of win.on.hashchange) fn(); await flush(); },
     live: async () => { stream.onmessage({ data: 'changed' }); await sleep(1100); await flush(); },
@@ -370,6 +375,135 @@ test('ui B-36 updates and stop', async (t) => {
   await p.go('#v=agents');
   await sleep(1100);
   assert.equal(runsOf(p.urls).length, n + 1, 'asked again on return');
+});
+
+test('ui B-36 a silent agent: the view ages by itself and asks again every 30 seconds', async (t) => {
+  const real = Date.now;
+  let skew = 0;
+  Date.now = () => real() + skew;
+  t.after(() => { Date.now = real; });
+  let state = 'running';
+  let status = 'running';
+  const seen = new Date(Date.parse(NOW) - 5000).toISOString();
+  const p = await page(t, 'silent', (url) => {
+    if (url === '/api/board') {
+      const live = { running: state === 'running' ? 1 : 0, stale: state === 'stale' ? 1 : 0 };
+      return json(board([card({ status, live })], { server_now: new Date(Date.parse(NOW) + skew).toISOString() }));
+    }
+    return json(detail('r1', [agent({ state, last_seen: seen })]));
+  });
+  const view = () => p.els.cols.innerHTML;
+  assert.ok(view().includes('>5s ago<'), view());
+  skew = 3000;
+  await p.tick();
+  assert.ok(view().includes('>8s ago<'), 'ages advance locally');
+  assert.equal(p.urls.length, 2, 'without a request');
+  state = 'stale';
+  skew = 31000;
+  await p.tick();
+  assert.equal(p.urls.length, 4, 'the board and the run again');
+  assert.ok(view().includes('aria-label="No signal"') && view().includes('<b>1</b> quiet'), view());
+  skew = 32000;
+  await p.tick();
+  assert.equal(p.urls.length, 4, 'not before another 30 seconds');
+
+  // Disconnected, what is shown stays as it was.
+  p.stream().onerror();
+  const frozen = view();
+  skew = 40000;
+  await p.tick();
+  assert.equal(view(), frozen);
+  p.stream().onopen();
+  await sleep(20);
+  await flush();
+
+  await p.go('#v=runs');
+  await sleep(1100);
+  const n = p.urls.length;
+  skew = 200000;
+  await p.tick();
+  assert.equal(p.urls.length, n, 'no timer on other views');
+
+  status = 'done';
+  await p.go('#v=agents');
+  await sleep(1100);
+  await flush();
+  const m = p.urls.length;
+  skew = 400000;
+  await p.tick();
+  assert.equal(p.urls.length, m, 'nothing running');
+});
+
+test('ui B-36 cost events, spacing and leaving the project', async (t) => {
+  let hold = null;
+  let release;
+  const p = await page(t, 'leave', async (url) => {
+    if (url.endsWith('/board')) return json(board([card()]));
+    if (url.endsWith('/economics')) return json({ runs: [] });
+    await hold;
+    return json(detail('r1', [agent({ agent_id: hold ? 'late' : 'a1' })]));
+  }, { hash: `#p=${APP}&v=agents`, mode: 'central' });
+  const boards = () => p.urls.flatMap((u, i) => (u === `${API}/board` ? [p.sent[i]] : []));
+  const first = p.stream();
+  first.on.cost({ data: JSON.stringify({ project: APP }) });
+  first.on.cost({ data: JSON.stringify({ project: APP }) });
+  await sleep(1100);
+  await flush();
+  assert.equal(boards().length, 2, 'one refetch for both');
+  assert.ok(boards()[1] - boards()[0] >= 990, `${boards()[1] - boards()[0]}`);
+  assert.equal(runsOf(p.urls).length, 2);
+
+  hold = new Promise((r) => { release = r; });
+  first.on.cost({ data: JSON.stringify({ project: APP }) });
+  await sleep(1100);
+  await flush();
+  const n = runsOf(p.urls).length;
+  await p.go('#all');
+  const html = p.els.cols.innerHTML;
+  release();
+  await flush();
+  assert.equal(p.els.cols.innerHTML, html, 'the late answer draws nothing');
+  first.onmessage({ data: 'changed' });
+  first.on.cost({ data: JSON.stringify({ project: APP }) });
+  await sleep(1100);
+  assert.equal(runsOf(p.urls).length, n, 'no more run requests');
+});
+
+test('ui B-28 one run in progress', () => {
+  assert.ok(view([card()]).includes('<b>1</b> run in progress'));
+});
+
+test('ui B-31 a break at the end keeps its label off "now"', () => {
+  const texts = (html) => [...html.matchAll(/<text x="([\d.]+)%?" y="14" text-anchor="(\w+)">([^<]*)<\/text>/g)].map((m) => ({ x: Number(m[1]), anchor: m[2], label: m[3] }));
+  // The only agent went quiet: the break ends the lane.
+  const end = texts(rows([agent({ state: 'stale', started: at(60), last_seen: at(14) })]));
+  assert.deepEqual(end.map((x) => x.label), ['1h ago', '14m pause', 'now']);
+  assert.deepEqual([end[1].anchor, end[1].x <= 88, end[2].anchor, end[2].x], ['end', true, 'end', 100]);
+  // Work resumed seconds ago: the break nearly ends the lane.
+  const near = texts(rows([agent({ state: 'done', started: at(600), ended: at(500) }), agent({ agent_id: 'b', started: at(0.05) })]));
+  assert.deepEqual([near[1].anchor, near[1].x <= 88], ['end', true]);
+  // And one right after the start keeps off the first label.
+  const start = texts(rows([agent({ state: 'done', started: at(600), ended: at(599.9) }), agent({ agent_id: 'b', started: at(60) })]));
+  assert.deepEqual([start[1].anchor, start[1].x >= 24], ['start', true]);
+});
+
+test('ui B-36 the local update changes text and attributes in place', async () => {
+  const { morph } = await import('../dashboard/board.js');
+  const text = (nodeValue) => ({ nodeType: 3, nodeName: '#text', nodeValue, childNodes: [] });
+  const elem = (nodeName, attrs, ...childNodes) => {
+    const map = new Map(Object.entries(attrs));
+    return {
+      nodeType: 1, nodeName, childNodes, map, get attributes() { return [...map].map(([name, value]) => ({ name, value })); },
+      getAttribute: (k) => map.get(k) ?? null, hasAttribute: (k) => map.has(k), setAttribute: (k, v) => map.set(k, v), removeAttribute: (k) => map.delete(k),
+    };
+  };
+  const age = text('5s ago');
+  const bar = elem('rect', { width: '10%', title: 'x' });
+  const from = elem('div', {}, elem('span', {}, age), bar);
+  assert.equal(morph(from, elem('div', {}, elem('span', {}, text('8s ago')), elem('rect', { width: '12%' }))), true);
+  assert.deepEqual([age.nodeValue, [...bar.map]], ['8s ago', [['width', '12%']]]);
+  assert.equal(from.childNodes[1], bar, 'the same node');
+  assert.equal(morph(from, elem('div', {}, elem('span', {}))), false, 'another shape is redrawn whole');
 });
 
 test('ui review: a repaint skipped while a comment is typed is made up afterwards', async (t) => {
