@@ -42,6 +42,10 @@ In the repository you want to automate:
 3. Approve gates in the chat or in `/factory:dashboard`.
 4. Review and merge the draft PR on GitHub.
 
+The factory keeps its files in `.factory/`. A new setup is **private**: Git ignores them, and they have no history or
+backup. Choose **team** at `init` (or run `factoryctl init-mode team` later) to commit the charter, config, decisions and
+sandbox. See [private and team](docs/CONFIG.md#where-the-files-are-private-and-team).
+
 ## Dashboard
 
 `/factory:dashboard` prints a localhost URL with a token; open it in a browser. The sidebar has **Runs** (cards by
@@ -55,7 +59,7 @@ In Antigravity each command is `/factory-<name>`.
 
 | Command | What it does |
 | --- | --- |
-| `/factory:init` | Writes the charter, config, sandbox and `AGENTS.md` into the repo |
+| `/factory:init` | Writes the charter, config and sandbox into `.factory/`, private or for the team |
 | `/factory:run` | Runs a task, issue or `--next` queue item. `--arch`, `--no-arch`, `--unattended` |
 | `/factory:resume <id>` | Continues a parked or interrupted run |
 | `/factory:status` | What needs you, the review queue, blocked runs |

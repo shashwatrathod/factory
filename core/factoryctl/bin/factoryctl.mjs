@@ -8,6 +8,7 @@ import { runGates, revertCheck, recordVerdict, workdirOf } from '../lib/quality.
 import * as sandbox from '../lib/sandbox.mjs';
 import { claim, revisePr, reviseLocal } from '../lib/claim.mjs';
 import { handleHook } from '../lib/hook.mjs';
+import { configPaths, requirePolicy } from '../lib/layout.mjs';
 import * as init from '../lib/init.mjs';
 import { serve, serveAll } from '../lib/dashboard.mjs';
 import { addProject, projectsCommand, registryFile } from '../lib/projects.mjs';
@@ -15,7 +16,9 @@ import { addProject, projectsCommand, registryFile } from '../lib/projects.mjs';
 const HELP = `factoryctl: state, gates and sandbox for the software factory
 
   config resolve                      print the merged configuration
+  config paths                        mode (private or team) and where the policy files are
   init-scan | init-write --answers <file|json> | labels create | doctor
+  init-mode team                      make a private setup committable; commits nothing
   run new (--task <text> | --issue <n>) [--unattended] [--arch|--no-arch]
   run next | show | list | use <id> | park | sync | trigger <name> | block <reason>
   run retry                           continue a blocked run (a human confirms)
@@ -143,7 +146,10 @@ async function main(argv) {
   const maybeRun = () => (runId && fs.existsSync(runs.runDir(root, runId)) ? run() : null);
 
   switch (cmd) {
-    case 'config': return print(loadConfig(root));
+    case 'config': return print(sub === 'paths' ? configPaths(root) : loadConfig(root));
+    case 'init-mode':
+      if (sub !== 'team') throw new FactoryError('usage: init-mode team');
+      return print(init.initTeam(root));
     case 'init-scan': return print(init.scan(root));
     case 'init-write': {
       const report = init.write(root, answersFrom(flags.answers));
@@ -169,6 +175,7 @@ async function main(argv) {
         const stop = runs.checkStop(root);
         settle(root);
         if (stop.length) throw new FactoryError(`STOP: ${stop.join('; ')}`, 2);
+        requirePolicy(root);
         const created = runs.newRun(root, {
           task: typeof flags.task === 'string' ? flags.task : more[0],
           issue: flags.issue ? Number(String(flags.issue).replace('#', '')) : undefined,
@@ -227,7 +234,7 @@ async function main(argv) {
 
     case 'revise': {
       if (!flags.pr && typeof flags.run !== 'string') throw new FactoryError('usage: revise --pr <number> | revise --run <id>');
-      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended }) : reviseLocal(root, flags.run);
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root) }) : reviseLocal(root, flags.run);
       return print(runs.nextAction(root, r));
     }
 

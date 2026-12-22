@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { assetDir, FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
 import { loadConfig, TIERS } from './config.mjs';
+import { HUMAN_OWNED, ignoreRuntime, policyFiles } from './layout.mjs';
 
 export const runsDir = (root) => path.join(root, '.factory', 'runs');
 export const runDir = (root, id) => path.join(runsDir(root), id);
@@ -33,6 +34,7 @@ export function saveRun(root, run) {
 export const listRuns = (root) => {
   if (!fs.existsSync(runsDir(root))) return [];
   return fs.readdirSync(runsDir(root))
+    .filter((id) => !id.startsWith('.')) // the folder's own .gitignore
     .map((id) => readJson(path.join(runDir(root, id), 'run.json')))
     .filter(Boolean)
     .sort((a, b) => b.created.localeCompare(a.created));
@@ -82,6 +84,7 @@ export function newRun(root, { task, issue, unattended = false, arch }) {
     created: now(),
     stages: cfg.pipeline.map((s) => ({ ...s, status: 'pending', iterations: 0, red: 0, verdict: null })),
   };
+  ignoreRuntime(root, 'runs');
   for (const sub of ['arch', 'spec', 'logs', 'gates']) fs.mkdirSync(path.join(runDir(root, id), sub), { recursive: true });
   saveRun(root, run);
   writeFile(currentFile(root), id + '\n');
@@ -122,11 +125,9 @@ export function fingerprint(root, run) {
   return hash.digest('hex');
 }
 
-const HUMAN_OWNED = ['docs/factory/CHARTER.md', '.factory/factory.yaml'];
-
 export function diffLines(run, cfg) {
   if (!run.worktree || !fs.existsSync(run.worktree)) return 0;
-  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, 'docs/factory/decisions/**'];
+  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, 'docs/factory/decisions/**', '.factory/decisions/**'];
   // Each slice is counted from where the previous slice ended, so a run of several small slices is not stopped by their sum.
   const out = git(run.worktree, ['diff', '--numstat', run.slice_base || run.base], { allowFail: true }) || '';
   return out.split('\n').filter(Boolean).reduce((sum, line) => {
@@ -368,6 +369,7 @@ export function nextAction(root, run) {
       run: run.id,
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
+      ...policyFiles(root),
       unattended: run.unattended,
     };
   }

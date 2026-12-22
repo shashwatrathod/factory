@@ -5,6 +5,10 @@ import { FactoryError, git, sh, assetDir, writeFile, readJson, writeJson } from 
 import { TIERS, loadConfig, configPath } from './config.mjs';
 import { dockerAvailable } from './sandbox.mjs';
 import { priceTable } from './pricing.mjs';
+import {
+  CHARTER, CONFIG, IGNORE, LEGACY_CHARTER, agentsSection, charterRel, decisionsRel, hidingRule, ignoreRuntime,
+  isLegacy, isSetUp, modeOf,
+} from './layout.mjs';
 
 const has = (root, f) => fs.existsSync(path.join(root, f));
 const read = (root, f) => (has(root, f) ? fs.readFileSync(path.join(root, f), 'utf8') : '');
@@ -102,7 +106,7 @@ export function scan(root) {
     gh_authenticated: sh('gh', ['auth', 'status'], { timeout: 15000 }).status === 0,
     docker_available: dockerAvailable(),
     ci_files: fs.existsSync(workflows) ? fs.readdirSync(workflows) : [],
-    existing: ['AGENTS.md', 'CLAUDE.md', 'docs/factory/CHARTER.md', '.factory/factory.yaml', '.claude/settings.json'].filter((f) => has(root, f)),
+    existing: ['AGENTS.md', 'CLAUDE.md', CHARTER, LEGACY_CHARTER, CONFIG, '.claude/settings.json', LOCAL_SETTINGS].filter((f) => has(root, f)),
   };
 }
 
@@ -147,16 +151,68 @@ function appendLines(root, rel, lines, report) {
   report[old ? 'updated' : 'created'].push(rel);
 }
 
-function claudeSettings(root, report) {
-  const rel = '.claude/settings.json';
+function claudeSettings(root, rel, report) {
   const settings = readJson(path.join(root, rel), {});
-  const deny = ['Edit(docs/factory/CHARTER.md)', 'Edit(.factory/factory.yaml)', 'Bash(gh pr merge:*)'];
+  const deny = [`Edit(${charterRel(root)})`, `Edit(${CONFIG})`, 'Bash(gh pr merge:*)'];
   const existing = settings.permissions?.deny || [];
   const missing = deny.filter((d) => !existing.includes(d));
   if (!missing.length) return report.unchanged.push(rel);
   const created = !has(root, rel);
   writeJson(path.join(root, rel), { ...settings, permissions: { ...settings.permissions, deny: [...existing, ...missing] } });
   report[created ? 'created' : 'updated'].push(rel);
+}
+
+const LOCAL_SETTINGS = '.claude/settings.local.json';
+
+/** The same rules for one checkout only. The file is excluded from Git before it is written. */
+function localSettings(root, report) {
+  if (git(root, ['ls-files', '--error-unmatch', LOCAL_SETTINGS], { allowFail: true }) !== null) {
+    report.notes.push(`${LOCAL_SETTINGS} is tracked by Git, so the safety rules were not added to it`);
+    return;
+  }
+  if (git(root, ['check-ignore', '-q', LOCAL_SETTINGS], { allowFail: true }) === null) {
+    const exclude = path.resolve(root, git(root, ['rev-parse', '--git-path', 'info/exclude']));
+    appendLines(root, path.relative(root, exclude), [LOCAL_SETTINGS], report);
+  }
+  claudeSettings(root, LOCAL_SETTINGS, report);
+}
+
+/** What team mode commits. Everything else in `.factory/`, known or not, stays out of Git. */
+const TEAM_IGNORE = [
+  '# Factory: only the policy files are committed. Everything else here stays local.',
+  '*', '!.gitignore', '!CHARTER.md', '!factory.yaml', '!decisions/', '!decisions/**', '!sandbox/', '!sandbox/**',
+  '!ROUTINES.md', '!factory-headless.sh', '',
+].join('\n');
+const IGNORE_FILES = { private: '*\n', team: TEAM_IGNORE };
+
+/** The files team mode shares with everyone who clones the repository. */
+function sharedFiles(root, tier, report) {
+  upsertBlock(root, 'AGENTS.md', agentsSection(root, tier), report);
+  if (!/^@AGENTS\.md$/m.test(read(root, 'CLAUDE.md'))) appendLines(root, 'CLAUDE.md', ['@AGENTS.md'], report);
+  claudeSettings(root, '.claude/settings.json', report);
+}
+
+const newReport = () => ({ created: [], updated: [], unchanged: [], proposed: [], notes: [] });
+
+/** A new setup is private unless team is asked for; an existing one keeps its mode. Throws before anything is written. */
+function chooseMode(root, existing, answers) {
+  const asked = answers.mode;
+  if (asked !== undefined && !Object.keys(IGNORE_FILES).includes(asked)) throw new FactoryError('mode must be one of private, team');
+  const mode = existing ? modeOf(root) : asked || 'private';
+  if (asked === 'private' && mode === 'team') throw new FactoryError('this repository is already set up in team mode; going back to private is manual');
+  if (asked === 'team' && mode === 'private') throw new FactoryError('this repository is set up in private mode; run init-mode team');
+  if (answers.unattended && mode === 'private') throw new FactoryError('unattended runs need team mode: CI and cron cannot see private files');
+  return mode;
+}
+
+/** Written before any other file in `.factory/`, so a half-finished private setup never shows in `git status`. */
+function writeIgnore(root, mode, existing, report) {
+  const old = read(root, IGNORE);
+  // Left over from a setup that stopped half way: still ours, so the mode asked for now wins.
+  if (!existing && old !== IGNORE_FILES[mode] && Object.values(IGNORE_FILES).includes(old)) {
+    writeFile(path.join(root, IGNORE), IGNORE_FILES[mode]);
+    report.updated.push(IGNORE);
+  } else createOrPropose(root, IGNORE, IGNORE_FILES[mode], report);
 }
 
 /** Writes the factory files from the user's answers. Safe to run again. */
@@ -172,13 +228,16 @@ export function write(root, answers = {}) {
     load_bearing: answers.load_bearing_paths || [],
   };
   const limit = answers.review_queue_max ?? 3;
-  const mode = answers.execution_mode || 'docker';
-  const report = { created: [], updated: [], unchanged: [], proposed: [] };
+  const execution = answers.execution_mode || 'docker';
+  const existing = isSetUp(root);
+  const mode = chooseMode(root, existing, answers);
+  const legacy = isLegacy(root);
+  const report = newReport();
 
   const config = {
     version: 1,
     tier,
-    execution: { mode },
+    execution: { mode: execution },
     limits: { review_queue_max: limit, ...answers.limits },
     paths: { ...paths, ...(answers.test_paths ? { tests: answers.test_paths } : {}) },
     gates: { required, commands },
@@ -189,8 +248,9 @@ export function write(root, answers = {}) {
   const header = '# Factory configuration for this repository. Human-owned: agents do not edit it.\n' +
     '# Only overrides are needed; see the plugin docs/CONFIG.md for every key.\n';
 
-  createOrPropose(root, '.factory/factory.yaml', header + YAML.stringify(config), report);
-  createOrPropose(root, 'docs/factory/CHARTER.md', fill(template('CHARTER.md'), {
+  if (!legacy) writeIgnore(root, mode, existing, report);
+  createOrPropose(root, CONFIG, header + YAML.stringify(config), report);
+  createOrPropose(root, charterRel(root), fill(template('CHARTER.md'), {
     tier,
     purpose: answers.purpose || 'TODO: one paragraph on what this repository is for.',
     protected: bullets(paths.protected, '- None listed.'),
@@ -202,21 +262,57 @@ export function write(root, answers = {}) {
   }), report);
   createOrPropose(root, '.factory/sandbox/Dockerfile', template(`sandbox/${found.stack}.Dockerfile`), report);
   createOrPropose(root, '.factory/sandbox/compose.yaml.example', template('sandbox/compose.yaml'), report);
-  createOrPropose(root, 'docs/factory/decisions/.gitkeep', '', report);
-  upsertBlock(root, 'AGENTS.md', fill(template('agents-section.md'), { tier }), report);
-  if (!/^@AGENTS\.md$/m.test(read(root, 'CLAUDE.md'))) appendLines(root, 'CLAUDE.md', ['@AGENTS.md'], report);
-  appendLines(root, '.gitignore', ['.factory/runs/', '.factory/worktrees/', '.factory/cache/', '.factory/current', '.factory/dashboard.json', '.factory/ledger.jsonl', '.factory/spawns.jsonl', '.factory/agents.jsonl'], report);
-  claudeSettings(root, report);
+  // A private legacy setup gets no new file under docs/, which Git would show.
+  if (!(legacy && mode === 'private')) createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, '', report);
+  ignoreRuntime(root, 'runs', 'worktrees', 'cache');
+  if (mode === 'private') localSettings(root, report);
+  else {
+    sharedFiles(root, tier, report);
+    if (legacy) appendLines(root, '.gitignore', ['.factory/runs/', '.factory/worktrees/', '.factory/cache/', '.factory/current', '.factory/dashboard.json', '.factory/ledger.jsonl', '.factory/spawns.jsonl', '.factory/agents.jsonl'], report);
+    const hidden = hidingRule(root);
+    if (hidden) report.notes.push(`.factory is still ignored by ${hidden}; remove that rule so the policy files can be committed`);
+  }
 
   if (answers.unattended) {
+    const script = legacy ? 'scripts/factory-headless.sh' : '.factory/factory-headless.sh';
     for (const [src, dest] of [
       ['unattended/factory-triage.yml', '.github/workflows/factory-triage.yml'],
       ['unattended/factory-pr.yml', '.github/workflows/factory-pr.yml'],
-      ['unattended/ROUTINES.md', 'docs/factory/ROUTINES.md'],
-      ['unattended/factory-headless.sh', 'scripts/factory-headless.sh'],
-    ]) createOrPropose(root, dest, template(src), report);
+      ['unattended/ROUTINES.md', legacy ? 'docs/factory/ROUTINES.md' : '.factory/ROUTINES.md'],
+      ['unattended/factory-headless.sh', script],
+    ]) createOrPropose(root, dest, fill(template(src), { script }), report);
   }
   return report;
+}
+
+/** Turns a private setup into a team one. It writes files and lists them for review; it stages and commits nothing. */
+export function initTeam(root) {
+  if (!isSetUp(root)) throw new FactoryError('no factory setup here; run init first');
+  const report = newReport();
+  if (modeOf(root) === 'team') {
+    report.notes.push('already in team mode');
+    return { ...report, review: [] };
+  }
+  const { tier } = loadConfig(root);
+  const file = path.join(root, IGNORE);
+  const old = fs.existsSync(file) ? read(root, IGNORE) : null;
+  // Try the team rules first: if another rule still hides the config, nothing shared may change.
+  writeFile(file, TEAM_IGNORE);
+  const hidden = hidingRule(root);
+  if (old === null) fs.rmSync(file);
+  else writeFile(file, old);
+  if (hidden) throw new FactoryError(`.factory is still ignored by ${hidden}; remove that rule and run init-mode team again`);
+
+  sharedFiles(root, tier, report);
+  createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, '', report);
+  ignoreRuntime(root, 'runs', 'worktrees', 'cache');
+  // Last, so that until everything else is in place the repository still counts as private and a rerun finishes the job.
+  writeFile(file, TEAM_IGNORE);
+  report[old === null ? 'created' : 'updated'].push(IGNORE);
+
+  const shared = ['.factory', 'AGENTS.md', 'CLAUDE.md', '.claude/settings.json', ...(isLegacy(root) ? ['docs/factory'] : [])];
+  const review = git(root, ['ls-files', '--modified', '--others', '--exclude-standard', '--', ...shared]);
+  return { ...report, review: [...new Set(review.split('\n').filter(Boolean))] };
 }
 
 export function createLabels(root, prefix = loadConfig(root).intake.labels_prefix) {
@@ -239,7 +335,13 @@ export function doctor(root) {
   }
   const found = scan(root);
   add('git repository with a commit', found.is_git && found.has_commit, 'the factory branches from HEAD');
-  add('charter', has(root, 'docs/factory/CHARTER.md') && !/TODO:/.test(read(root, 'docs/factory/CHARTER.md')), 'docs/factory/CHARTER.md, with no TODO left');
+  add('mode', true, modeOf(root));
+  const charter = charterRel(root);
+  if (has(root, CHARTER) && has(root, LEGACY_CHARTER)) add('charter', false, `two charters: ${CHARTER} and ${LEGACY_CHARTER}; keep one`);
+  else {
+    const ok = has(root, charter) && !/TODO:/.test(read(root, charter));
+    add('charter', ok, `${path.join(root, charter)}${ok ? '' : ', with no TODO left'}`);
+  }
   if (cfg) {
     for (const g of cfg.gates.required) add(`gate command: ${g}`, !!cfg.gates.commands?.[g], cfg.gates.commands?.[g] || 'missing: gates will report MISCONFIGURED');
     if (cfg.execution.mode === 'docker') {

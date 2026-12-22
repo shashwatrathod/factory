@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git, repoRoot } from './util.mjs';
-import { configPath, loadConfig } from './config.mjs';
+import { loadConfig } from './config.mjs';
 import { addEvent, currentId, loadRun } from './run.mjs';
 import { noteSpawn, resolveRun, spawnRun } from './attribution.mjs';
+import { HUMAN_OWNED, agentsSection, guarded, isSetUp, modeOf } from './layout.mjs';
 
-const PROTECTED = ['docs/factory/CHARTER.md', '.factory/factory.yaml', '.factory/current'];
+const PROTECTED = [...HUMAN_OWNED, '.factory/current'];
 const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
 
 // `2>&1` and `>/dev/null` change no file.
@@ -20,6 +21,30 @@ function writesTo(segment, test) {
   if (/\b(tee|mv|rm|truncate|dd|writeFile\w*)\b/.test(s) || /\bsed\b.*\s(-i|--in-place)/.test(s)) return words.some(test);
   if (/\bcp\b/.test(s)) return test(words.filter((w) => !w.startsWith('-') && !w.includes('>')).pop() || '');
   return false;
+}
+
+// The factory folder itself, or a pattern that takes everything in it.
+const WHOLE_FACTORY = /(^|\/)\.factory(\*|\/\.?\*+|\/\.)?$/;
+
+/** Whether a shell segment deletes or moves away `.factory`, which in private mode has no other copy. */
+function removesFactory(segment) {
+  const words = segment.replace(HARMLESS_REDIRECT, ' ').split(/\s+/)
+    .map((w) => w.replace(/["']/g, '').replace(/^[\\({`$]+|[)}`&]+$/g, '').replace(/\/+$/, '')).filter(Boolean);
+  const at = words.findIndex((w) => /(^|\/)(rm|mv)$/.test(w));
+  if (at < 0) return false;
+  const args = words.slice(at + 1).filter((w) => !w.startsWith('-'));
+  // The last word of a plain `mv` is where things go to, not what goes away.
+  const keepLast = words[at].endsWith('mv') && !words.some((w) => /^(-t|--target-directory)/.test(w));
+  return (keepLast ? args.slice(0, -1) : args).some((w) => WHOLE_FACTORY.test(w));
+}
+
+/** `git clean -x` or `-X` deletes ignored files, which is what private factory files are. */
+function cleansIgnored(segment) {
+  const rest = segment.match(/\bgit(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+clean\b(.*)$/)?.[1];
+  if (rest === undefined) return false;
+  const args = rest.split(/\s+/);
+  const end = args.indexOf('--');
+  return args.slice(0, end < 0 ? args.length : end).some((a) => /^["']?-[a-zA-Z]*[xX]/.test(a));
 }
 
 const defaultBranches = (cwd) => {
@@ -49,6 +74,8 @@ export function guardCommand(command, { cwd } = {}) {
     }
     if (/\bgit\b(\s+-C\s+\S+)?\s+merge\b(?!-)/.test(seg) && !/--abort/.test(seg) && defaultBranches(cwd).includes(current()))
       return 'merging into the default branch is not allowed';
+    if (removesFactory(seg)) return 'deleting .factory would remove the factory policy and run data; only a human may do that';
+    if (cleansIgnored(seg)) return 'git clean with -x or -X would delete ignored factory files; only a human may do that';
     if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)))) return 'the charter and factory config are human-owned';
     if (writesTo(seg, (w) => STATE_FILES.test(w))) return 'run state is changed only through factoryctl';
   }
@@ -108,8 +135,8 @@ export function handleHook(event, payload, harness = 'claude') {
   const ag = harness === 'antigravity';
   const allow = { stdout: ag ? '{}' : '', stderr: '', code: 0 };
   const root = repoRoot(cwd);
-  // Do nothing in repositories that never ran init.
-  if (!fs.existsSync(configPath(root))) return allow;
+  // Do nothing in repositories that never ran init. A missing config does not switch the guards off.
+  if (!guarded(root)) return allow;
 
   const tool = payload.tool_name || payload.toolCall?.name;
   const input = payload.tool_input || payload.toolCall?.args || {};
@@ -156,6 +183,13 @@ export function handleHook(event, payload, harness = 'claude') {
   if (run && !['done', 'failed'].includes(run.status)) {
     addEvent(root, run.id, `hook.${event}`, { tool, command: clip(command), file, description: clip(input.description), session: payload.session_id || payload.conversationId },
       { agent: payload.agent_type || undefined, agent_id: payload.agent_id || undefined, model: payload.modelName || (event === 'SubagentStop' ? agentModel(payload) : undefined) });
+  }
+  // A private setup has no AGENTS.md block, so a Claude session is told here. Antigravity has the plugin's rules.
+  if (event === 'SessionStart' && !ag && isSetUp(root) && modeOf(root) === 'private') {
+    let tier = 'greenfield';
+    try { ({ tier } = loadConfig(root)); } catch { /* an invalid config is reported by factoryctl */ }
+    const context = { hookEventName: 'SessionStart', additionalContext: agentsSection(root, tier, { absolute: true }) };
+    return { stdout: JSON.stringify({ hookSpecificOutput: context }), stderr: '', code: 0 };
   }
   return allow;
 }

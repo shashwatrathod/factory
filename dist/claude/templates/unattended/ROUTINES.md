@@ -21,7 +21,7 @@ repository variable `FACTORY_PLUGIN_REPO`.
 
 ## Local cron
 
-`scripts/factory-headless.sh` runs one queue item on this machine.
+`{{script}}` runs one queue item on this machine.
 
 ## Antigravity
 

@@ -23,6 +23,7 @@ export function projectSummary(project, now) {
   try {
     const dir = runsDir(project.root);
     for (const id of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+      if (id.startsWith('.')) continue; // the folder's own .gitignore
       let run = null;
       try { run = readJson(path.join(dir, id, 'run.json')); } catch { out.unreadable++; continue; }
       if (run?.status === 'running') out.running++;

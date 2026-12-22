@@ -152,15 +152,13 @@ test('B-65 dashboard files are byte-identical', () => {
 test('B-66 init git-ignores the ledger once', (t) => {
   const root = tmp(t, 'cost-init-');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
-  const first = init.write(root, { purpose: 'x' });
-  assert.ok(first.created.includes('.gitignore'));
-  const lines = read(path.join(root, '.gitignore')).split('\n');
-  assert.ok(lines.includes('.factory/ledger.jsonl'));
-  assert.ok(lines.includes('.factory/runs/'));
-  const before = read(path.join(root, '.gitignore'));
+  init.write(root, { purpose: 'x' });
+  execFileSync('git', ['check-ignore', '-q', '.factory/ledger.jsonl'], { cwd: root });
+  execFileSync('git', ['check-ignore', '-q', '.factory/runs/'], { cwd: root });
+  const before = read(path.join(root, '.factory/.gitignore'));
   const second = init.write(root, { purpose: 'x' });
   assert.deepEqual([second.created, second.updated, second.proposed], [[], [], []]);
-  assert.equal(read(path.join(root, '.gitignore')), before);
+  assert.equal(read(path.join(root, '.factory/.gitignore')), before);
 });
 
 test('B-67 doctor prints price-table problems', (t) => {

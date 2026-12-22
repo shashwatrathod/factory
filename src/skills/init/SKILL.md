@@ -6,6 +6,15 @@ manual: true
 Run factoryctl as: `{{CTL}}`.
 
 1. `factoryctl init-scan`. It needs a git repository with at least one commit; offer to create one.
+   For a new setup, ask first: private or team? The default is private.
+   - **private**: everything stays in `.factory/` and Git ignores it. Teammates, CI and fresh clones see
+     nothing, unattended runs are not available, and these files have no history or backup.
+   - **team**: the charter, config, decisions and sandbox in `.factory/` are committed, with shared rules
+     for agents.
+     Before writing team mode, show the user what will change in `AGENTS.md` (a factory block),
+     `CLAUDE.md` (it imports `AGENTS.md`) and `.claude/settings.json` (three deny rules), and ask.
+   An existing setup keeps its mode: do not ask. To turn a private one into a team one, show the same
+   changes, ask, run `factoryctl init-mode team`, and show the user the files listed in `review`.
 2. Read the README and main sources briefly, then ask the user, a few questions at a time, offering
    what you detected as defaults:
    - Purpose of the repository, in a sentence or two.
@@ -22,16 +31,17 @@ Run factoryctl as: `{{CTL}}`.
    - Architecture: let the architect decide per task (default) or `never`.
    - Where tests run: `docker` (default), `auto`, or `host`.
    - Whether to add unattended templates (GitHub Actions, routines, cron).
-3. Save the answers as JSON and run `factoryctl init-write --answers <file>`. Keys: `tier`, `purpose`,
+3. Save the answers as JSON and run `factoryctl init-write --answers <file>`. Keys: `mode`, `tier`, `purpose`,
    `protected_paths`, `load_bearing_paths`, `test_paths`, `commands`, `required`, `test_condition`,
    `stop_condition`, `review_queue_max`, `architecture`, `execution_mode`, `unattended`.
    `init-write` also registers the repository in `~/.factory/projects.json` for `factoryctl dashboard --all`.
-4. Show what was created. For each `.factory-proposed` file, show the difference and let the user choose.
+4. Show what was created and any `notes`. For each `.factory-proposed` file, show the difference and let the user choose.
 5. Check `.factory/sandbox/Dockerfile` against the project (runtime version, system packages) and adjust
    it. Then `factoryctl sandbox build` and `factoryctl gates full` to prove the gates run.
 6. Ask before creating GitHub labels (`factoryctl labels create`), since it changes the remote repository.
 7. `factoryctl doctor`. Recommend branch protection on the default branch: that, not this plugin, is
    what guarantees nothing merges without a human.
-8. Ask whether to commit the new files. Commit only if they say yes.
+8. Team mode only: ask whether to commit the new files. Commit only if they say yes. In private mode there
+   is nothing to commit.
 
 {{TOOL_USE}}

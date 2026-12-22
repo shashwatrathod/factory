@@ -33,8 +33,10 @@ code, a revert check, a hard review-queue limit, a deterministic claim branch, a
 `.factory/runs/<id>/` (gitignored): `run.json`, `events.jsonl`, `arch/`, `spec/`, `gates/`, `logs/`,
 `cost/` (`summary.json`, `records.jsonl`, `state.json`). `.factory/ledger.jsonl` (gitignored) holds one
 line per settled run.
-Approved decisions are committed to `docs/factory/decisions/`, and the PR body carries the spec and
-evidence, so what matters survives the machine.
+The policy sits beside it: `.factory/CHARTER.md`, `factory.yaml`, `decisions/` and `sandbox/`, private by default and
+committed in team mode (`lib/layout.mjs`; older setups keep `docs/factory/`). In team mode approved decisions are
+committed to the decisions folder, and the PR body carries the spec and evidence, so what matters survives the machine.
+In private mode decisions stay on the machine and their text goes into the PR body.
 
 ## Dashboard
 

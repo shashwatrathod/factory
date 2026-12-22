@@ -4,6 +4,7 @@ import { FactoryError, git, writeJson, now } from './util.mjs';
 import { loadConfig } from './config.mjs';
 import { addEvent, blockRun, changedFiles, fingerprint, runDir, saveRun } from './run.mjs';
 import { execute, executionMode, isTestFile } from './sandbox.mjs';
+import { ignoreRuntime } from './layout.mjs';
 
 export const workdirOf = (root, run) => (run?.worktree && fs.existsSync(run.worktree) ? run.worktree : root);
 
@@ -94,6 +95,7 @@ export function revertCheck(root, run) {
 
   const scratch = path.join(root, '.factory', 'worktrees', `${run.id}-revert`);
   git(root, ['worktree', 'remove', '--force', scratch], { allowFail: true });
+  ignoreRuntime(root, 'worktrees');
   git(root, ['worktree', 'add', '--detach', scratch, run.base]);
   try {
     for (const f of tests) {
