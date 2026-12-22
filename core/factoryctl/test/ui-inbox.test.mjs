@@ -381,6 +381,48 @@ test('ui B-27 one agent sections', () => {
   });
 });
 
+test('ui review: a finished run keeps its summary, and its reason is not shown as a failure', () => {
+  const done = card({ state: 'done', status: 'done', status_line: { text: 'Added the check', from: 'pr-body.md' } });
+  const html = renderDrawer(detail(done, { reason: 'merged' }), newUi());
+  assert.match(html, /<p class="d-sum">Added the check<\/p>/);
+  assert.ok(!html.includes('d-sum bad'));
+});
+
+test('ui review: What happened counts rounds by slice, as the Gates tab does', () => {
+  const v = (minute, stage, verdict, slice) => ({ ts: `2026-12-15T10:${minute}:00.000Z`, stage, data: { verdict, findings: '', slice } });
+  const history = [v('01', 'verify', 'REJECT', 1), v('02', 'verify', 'ACCEPT', 1), v('03', 'critique', 'ACCEPT', 1), v('04', 'verify', 'ACCEPT', 2)];
+  const html = renderDrawer(detail(card(), { history, slices: 2 }), newUi());
+  for (const s of ['verify: rejected slice 1 round 1', 'verify: accepted slice 1 round 2', 'critique: accepted slice 1 round 2', 'verify: accepted slice 2 round 1']) assert.ok(html.includes(s), s);
+  assert.ok(renderDrawer(detail(card(), { history: history.slice(0, 3) }), newUi()).includes('critique: accepted round 2'));
+});
+
+test('ui review: the caret stays in place when agent details redraw the panel', async () => {
+  const selected = [];
+  const box = () => ({ dataset: { key: 'g1/spec' }, focus() {}, setSelectionRange: (a, b) => selected.push([a, b]) });
+  const doc = { activeElement: null };
+  const el = { innerHTML: '', scrollTop: 0, hidden: true, focus() {}, ownerDocument: doc, contains: () => true, querySelectorAll: (s) => (s.startsWith('button') ? [box()] : []) };
+  let answer;
+  const dr = createDrawer({ apiBase: '/api', api: () => new Promise((r) => { answer = r; }), el });
+  dr.open('g1');
+  dr.show(detail(gated('g1')));
+  dr.click({ agent: 'a1' });
+  doc.activeElement = { ...box(), selectionStart: 3, selectionEnd: 5 };
+  answer({ agent: 'x', unavailable: [] });
+  await flush();
+  assert.deepEqual(selected.at(-1), [3, 5]);
+});
+
+test('ui review: a copy that fails says so', async () => {
+  const el = { innerHTML: '', scrollTop: 0, hidden: true, focus() {} };
+  const dr = createDrawer({ apiBase: '/api', api: async () => '', el, copy: async () => { throw new Error('denied'); } });
+  dr.open('p');
+  dr.show(detail(pulled('p', { needs: { kind: 'pr', url: null, command: 'git diff a...b' } })));
+  dr.click({ copy: 'git diff a...b' });
+  await flush();
+  assert.match(el.innerHTML, /role="alert">Could not copy\. Select the command and copy it\./);
+  assert.ok(el.innerHTML.includes('<code>git diff a...b</code>') && !el.innerHTML.includes('>Copied<'));
+});
+
 test('ui review: quiet and idle live lines are greyer, and a small cost is not zero', () => {
   assert.match(renderCard(card({ live: { stale: 1 } }), 0), /class="line live quiet"/);
   assert.match(renderCard(card(), 0), /class="line live idle"/);

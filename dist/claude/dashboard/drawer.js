@@ -237,13 +237,15 @@ function happened(d) {
     // A gated stage is told by its approval.
     else if (s.status === 'ok') add(s.ended, 'ok', `${s.id} finished`);
   }
-  const rounds = {};
+  // A slice's round ends with a rejection, whichever stage gave it: the Gates tab's numbering.
+  const rejections = {};
   for (const v of d.history || []) {
-    const key = `${v.stage}/${v.data?.slice}`;
-    rounds[key] = (rounds[key] || 0) + 1;
+    const slice = v.data?.slice ?? 1;
+    const round = (rejections[slice] || 0) + 1;
     const rejected = v.data?.verdict === 'REJECT';
+    if (rejected) rejections[slice] = round;
     const why = rejected ? String(v.data?.findings || '').split('\n')[0].slice(0, 160) : '';
-    add(v.ts, rejected ? 'rejected' : 'ok', `${v.stage}: ${rejected ? 'rejected' : 'accepted'} round ${rounds[key]}${why ? `: ${why}` : ''}`);
+    add(v.ts, rejected ? 'rejected' : 'ok', `${v.stage}: ${rejected ? 'rejected' : 'accepted'} ${d.slices > 1 ? `slice ${slice} ` : ''}round ${round}${why ? `: ${why}` : ''}`);
   }
   for (const g of d.gates || []) {
     add(g.requested, 'need', `${g.name} waiting for approval`);
@@ -275,8 +277,9 @@ ${ui.refusal ? `<p class="err" role="alert">${esc(ui.refusal)}</p>` : ''}<div cl
     const link = https(n.url);
     if (link) return `<div class="decide"><div class="row"><a class="btn pri" data-k="gh" href="${esc(link)}" target="_blank" rel="noreferrer">Review on GitHub</a></div></div>`;
     const text = n.command || n.url || '';
-    const copy = text ? `<code>${esc(text)}</code> <button data-copy="${esc(text)}">${ui.copied ? 'Copied' : 'Copy'}</button>` : 'No pull request link was recorded.';
-    return `<div class="decide"><div class="row">${n.url && n.command ? `<code>${esc(n.url)}</code> ` : ''}${copy}</div></div>`;
+    const copy = text ? `<code>${esc(text)}</code> <button data-copy="${esc(text)}">${ui.copied === true ? 'Copied' : 'Copy'}</button>` : 'No pull request link was recorded.';
+    const failed = ui.copied === 'failed' ? '<p class="err" role="alert">Could not copy. Select the command and copy it.</p>' : '';
+    return `<div class="decide"><div class="row">${n.url && n.command ? `<code>${esc(n.url)}</code> ` : ''}${copy}</div>${failed}</div>`;
   }
   return `<div class="decide"><p class="bad">${esc(n.reason || 'Stopped')}</p><p>To continue this run, use <code>/factory:resume</code> in Claude Code.</p></div>`;
 }
@@ -298,7 +301,8 @@ export function renderDrawer(d, ui = {}) {
   const title = card.title || d.task;
   const [kind, name] = cardState(card);
   const stopped = card.state === 'blocked' || card.state === 'failed';
-  const reason = d.reason || (stopped ? card.needs?.reason : null);
+  // A finished run has a reason too ("merged"), which is no failure.
+  const reason = stopped ? d.reason || card.needs?.reason : null;
   const sum = reason ? `<p class="d-sum bad">${esc(reason)}</p>` : card.status_line?.text ? `<p class="d-sum">${esc(card.status_line.text)}</p>` : '';
   // Beside the Inbox list the panel is part of the page: it has nothing to close or widen.
   const controls = ui.inline ? '' : `<button class="expand" data-expand="1" aria-pressed="${!!ui.wide}">Expand</button><button class="close" data-close="1" aria-label="Close">×</button>`;
@@ -332,6 +336,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     if (!active) ui.scroll = el.scrollTop;
     const held = el.ownerDocument?.activeElement;
     const had = held && held !== el && el.contains?.(held) ? identity(held) : null;
+    const caret = had && typeof held.selectionStart === 'number' ? [held.selectionStart, held.selectionEnd] : null;
     el.className = ui.inline ? 'drawer inline' : ui.wide ? 'drawer wide' : 'drawer';
     // Without a run yet there is still a way to close the panel.
     el.innerHTML = detail ? renderDrawer(detail, ui)
@@ -342,6 +347,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       // The same control gets the focus back; one that is gone leaves it in the panel.
       const same = [...(el.querySelectorAll?.(CONTROLS) || [])].find((n) => identity(n) === had);
       if (same) same.focus({ preventScroll: true }); else el.focus?.({ preventScroll: true });
+      if (same && caret) same.setSelectionRange?.(...caret);
     }
   }
 
@@ -460,7 +466,8 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       if (data.copy !== undefined) {
         const mine = gen;
         // Without clipboard access the command stays on screen to select.
-        Promise.resolve().then(() => copy(data.copy)).then(() => { if (!stopped && mine === gen) { ui.copied = true; paint(); } }, () => {});
+        const told = (copied) => { if (!stopped && mine === gen) { ui.copied = copied; paint(); } };
+        Promise.resolve().then(() => copy(data.copy)).then(() => told(true), () => told('failed'));
         return;
       }
       if (data.containers !== undefined) {
