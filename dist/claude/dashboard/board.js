@@ -3,6 +3,7 @@
 // central mode); nothing below hard-codes a project route. The `render*` functions return HTML strings and escape everything they insert.
 // DOM wiring starts only when `document` exists, so node tests can import this file.
 
+import { duration, renderAgents, shownRuns } from './agents.js';
 import { titleOf } from './board-model.js';
 import { createDrawer } from './drawer.js';
 import { createEconomics } from './economics.js';
@@ -29,13 +30,7 @@ export const projectOf = (apiBase) => {
 /** Where a comment draft is kept: `run/gate`, or `project/run/gate` in central mode. */
 export const draftKey = (apiBase, run, gate) => [projectOf(apiBase), run, gate].filter(Boolean).join('/');
 
-/** 38m 12s, 1h 04m, 9s. */
-export function duration(n) {
-  const s = Math.max(0, Math.floor(n / 1000));
-  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
-  if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
-  return m ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
-}
+export { duration };
 
 // ---- rendering ---------------------------------------------------------------------------------
 
@@ -222,9 +217,12 @@ function refocus(el, k) {
   }
 }
 
-/** Redraws the columns; `ctx.focused` is the `data-k` that had focus, which the same run's title gets back. */
+/**
+ * Redraws the columns, or with `ctx.agents` (the run details) the Agents view. `ctx.focused` is the `data-k` that had
+ * focus, which the same control gets back.
+ */
 function drawColumns(el, board, ctx) {
-  el.innerHTML = renderColumns(board, ctx);
+  el.innerHTML = ctx.agents ? renderAgents(board, { runs: ctx.agents, now: nowOf(board, ctx) }) : renderColumns(board, ctx);
   refocus(el, ctx.focused);
 }
 
@@ -313,26 +311,36 @@ export function createRefetcher({ apiBase, fetchBoard, fetchRun, onError = () =>
 /**
  * One board page on one `apiBase`: fetches the board, listens to `<apiBase>/events`, posts decisions.
  * `view` is `{board(b), run(detail), runError(id, msg), older(state), error(msg), live(text), closeDrawer()}` (`run`, `runError` and `older` are optional). After `stop()` it makes no request and draws nothing.
+ * A view with `wants()` (run ids) gets `agentRun(id, {detail} | {error})` for each after every board.
  * `load(api)` replaces the board fetch (the All-projects view loads the project list and every board).
  */
 export function createController({ apiBase, token = '', fetchFn, EventSourceCtor, view, drafts, now, setTimeout: later, clearTimeout: cancel, load }) {
   const api = makeApi(token, fetchFn);
   let [stopped, source, askingOlder] = [false, null, false];
+  const runOf = async (id) => {
+    try { return { detail: await api(`${apiBase}/runs/${encodeURIComponent(id)}`) }; } catch (e) { return { error: e.message, cause: e }; }
+  };
+  // What this refresh already asked for, so the open run is not asked twice.
+  let got = new Map();
   const refetch = createRefetcher({
     apiBase, now, setTimeout: later, clearTimeout: cancel,
     fetchBoard: async () => {
+      got = new Map();
       const board = await (load ? load(api) : api(`${apiBase}/board`));
       if (stopped) return;
       view.board(board);
       view.error('');
+      await Promise.all((view.wants?.() || []).map(async (id) => {
+        const out = await runOf(id);
+        got.set(id, out);
+        if (!stopped) view.agentRun(id, out);
+      }));
     },
     fetchRun: async (id) => {
-      let detail;
-      try {
-        detail = await api(`${apiBase}/runs/${encodeURIComponent(id)}`);
-      } catch (e) {
-        if (!view.runError) throw e;
-        if (!stopped) view.runError(id, e.message);
+      const { detail, error, cause } = got.get(id) ?? await runOf(id);
+      if (cause) {
+        if (!view.runError) throw cause;
+        if (!stopped) view.runError(id, error);
         return;
       }
       if (!stopped) view.run?.(detail);
@@ -368,6 +376,8 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
     /** `now` is false while a board is being drawn: the run is then fetched right after it. */
     openRun(id, now = true) { refetch.watch(id); if (now) refetch.poke(); },
     closeRun() { refetch.watch(null); },
+    /** The view wants more than it has: refetch, within the same limit as a change. */
+    refresh: () => { if (!stopped) refetch.poke(); },
     stop() {
       stopped = true;
       refetch.stop();
@@ -456,13 +466,24 @@ function mountProject(apiBase, name) {
     if (k?.startsWith('v-')) $('menu').querySelector?.(`[data-k="${k}"]`)?.focus();
   };
   const drawView = () => {
-    $('title').textContent = current === 'inbox' ? 'Inbox' : 'Runs';
+    $('title').textContent = { inbox: 'Inbox', agents: 'Agents', runs: 'Runs' }[current];
     $('split').className = current === 'inbox' ? 'split inbox' : 'split';
+    regions.cols.className = current === 'agents' ? 'board agents' : 'board';
     drawMenu();
   };
   let [offset, ctl, last, older, selected, asked, asking] = [0, null, null, undefined, null, 0, false];
-  const context = () => ({ apiBase, token, drafts, older, selected, focused: document.activeElement?.dataset?.k });
-  const redraw = () => { if (last) paint(last, { ...context(), now: Date.now() + offset }, regions, document.activeElement?.tagName); };
+  // The Agents view's run details; and the run and `data-k` of the control there that opened the panel.
+  const details = new Map();
+  let opener = [];
+  // A repaint of the Inbox list was held back while a comment was typed.
+  let owed = false;
+  const context = () => ({ apiBase, token, drafts, older, selected, agents: current === 'agents' ? details : null, focused: document.activeElement?.dataset?.k });
+  const draw = (at) => {
+    const tag = document.activeElement?.tagName;
+    owed = shouldHoldRender(tag);
+    paint(last, { ...context(), now: at }, regions, tag);
+  };
+  const redraw = () => { if (last) draw(Date.now() + offset); };
   const showOlder = async (quiet) => {
     if (asking) return;
     [asking, asked] = [true, last?.hidden_done ?? 0];
@@ -512,7 +533,8 @@ function mountProject(apiBase, name) {
   const closed = () => {
     const id = selected;
     setRun(null);
-    if (!switching && id) refocus(current === 'inbox' ? regions.needs : regions.cols, `${current === 'inbox' ? 'i' : 'r'}-${id}`);
+    const from = current === 'agents' && opener[0] === id ? opener[1] : `${current === 'inbox' ? 'i' : 'r'}-${id}`;
+    if (!switching && id) refocus(current === 'inbox' ? regions.needs : regions.cols, from);
   };
   place();
   const econ = mountEconomics({ apiBase, api: makeApi(token, (url, init) => fetch(url, init)) });
@@ -528,7 +550,7 @@ function mountProject(apiBase, name) {
       econ.refresh();
       last = board;
       selectFirst(false);
-      paint(board, { ...context(), now: ms(board.server_now) }, regions, document.activeElement?.tagName);
+      draw(ms(board.server_now));
       drawMenu();
       document.title = tabTitle(board.repo, (board.cards || []).filter((c) => c.needs).length);
       // Another run left the board since the older runs were listed: it is missing from that list.
@@ -536,6 +558,13 @@ function mountProject(apiBase, name) {
     },
     older(state) {
       older = state;
+      redraw();
+    },
+    wants: () => (current === 'agents' && last ? shownRuns(last).map((c) => c.id) : []),
+    agentRun(id, { detail, error }) {
+      if (current !== 'agents') return;
+      // A failure keeps what was shown; the next change asks again.
+      details.set(id, detail ? { detail } : { ...details.get(id), error: errorText(error) });
       redraw();
     },
     run: (detail) => drawer.show(detail),
@@ -561,17 +590,35 @@ function mountProject(apiBase, name) {
     openRun(row.dataset.need);
   };
   const type = (e) => { if (e.target.dataset?.key) drafts[e.target.dataset.key] = e.target.value; };
+  /** In the Agents view a run's title opens the run, a row opens that agent in it. */
+  const pickAgent = (e) => {
+    const row = e.target.closest?.('li[data-agent]');
+    const hit = row || e.target.closest?.('[data-open]');
+    if (!hit) return;
+    const id = row ? row.dataset.run : hit.dataset.open;
+    opener = [id, row ? `a-${id}-${row.dataset.agent}` : `r-${id}`];
+    econ.close();
+    openRun(id);
+    drawer.show(details.get(id)?.detail); // what the view has, until the panel's own refetch
+    if (row) drawer.openAgent(row.dataset.agent);
+    else drawer.click({ back: '1' }); // the run is already open on one of its agents
+  };
   const openCard = (e) => {
+    if (current === 'agents') { pickAgent(e); return; }
     if (e.target.closest?.('[data-older]')) { showOlder(false); return; }
     const card = e.target.closest?.('article.card[data-run]');
     if (!card) return;
     econ.close(); // also when the run is already open behind it
     openRun(card.dataset.run);
   };
-  // A sidebar item closes Costs, and Runs also the panel over the board; the link changes the address.
+  // A sidebar item closes Costs. The link of the view shown also closes a panel lying over it; beside the Inbox list
+  // the picked run stays. Another view's link changes the address, which does the rest.
   const toView = (e) => {
     econ.close();
-    if (current !== 'runs' || e.target.closest?.('a')?.dataset?.k === 'v-inbox') return;
+    const link = e.target.closest?.('a');
+    const k = link?.dataset?.k;
+    if (!link || (k !== undefined && k !== `v-${current}`)) return;
+    if (inline()) { e.preventDefault?.(); return; }
     switching = true; // the focus stays on the link
     drawer.close();
     switching = false;
@@ -580,10 +627,20 @@ function mountProject(apiBase, name) {
     const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back],[data-task],[data-containers],[data-refresh],[data-expand],[data-copy],[data-sec]');
     if (b) drawer.click(b.dataset);
   };
-  const onEscape = (e) => {
-    // Beside the Inbox list the panel is part of the page: there is nothing to close.
-    if (e.key === 'Escape') { if (!inline()) drawer.close(); } else if (e.key === 'Enter' && e.target.matches?.('tr[data-agent]')) drawer.click(e.target.dataset);
+  // Beside the Inbox list the panel is part of the page: there is nothing to close.
+  const onEscape = (e) => { if (e.key === 'Escape' && !inline()) drawer.close(); };
+  // A repaint held back while a comment was typed is made up once the box loses the focus. A press that takes the
+  // focus must land first, or the redraw would replace the button under the pointer.
+  let down = false;
+  const makeUp = () => {
+    drawer.resume();
+    if (owed) redraw();
   };
+  const press = () => { down = true; };
+  const release = () => { down = false; setTimeout(makeUp, 0); };
+  const blurred = () => setTimeout(() => { if (!down) makeUp(); }, 0);
+  const POINTER = [['pointerdown', press], ['pointerup', release], ['pointercancel', release]];
+  for (const [name, fn] of POINTER) window.addEventListener(name, fn);
   /** The window crossed the narrow width: the panel moves beside the list or over it. */
   const resize = () => {
     if (current === 'inbox' && selected) {
@@ -600,7 +657,7 @@ function mountProject(apiBase, name) {
   regions.needs.addEventListener('click', pick);
   regions.cols.addEventListener('click', openCard);
   $('menu').addEventListener('click', toView);
-  for (const [name, fn] of [['click', click], ['click', tabs], ['input', type], ['keydown', onEscape]]) el.addEventListener(name, fn);
+  for (const [name, fn] of [['click', click], ['click', tabs], ['input', type], ['keydown', onEscape], ['focusout', blurred]]) el.addEventListener(name, fn);
   // Timers tick locally from the server's clock; only the data moves on a refetch.
   const tick = setInterval(() => {
     for (const el of document.querySelectorAll('[data-since]')) el.textContent = duration(Date.now() + offset - ms(el.dataset.since));
@@ -619,6 +676,8 @@ function mountProject(apiBase, name) {
       current = next;
       place();
       drawView();
+      // The first fetch is on its way already; later the view's runs have to be asked for.
+      if (next === 'agents' && last) ctl.refresh();
     }
     addressed = run;
     if (run) openRun(run);
@@ -642,6 +701,7 @@ function mountProject(apiBase, name) {
       regions.needs.removeEventListener('click', pick);
       regions.cols.removeEventListener('click', openCard);
       $('menu').removeEventListener('click', toView);
+      for (const [name, fn] of POINTER) window.removeEventListener?.(name, fn);
       ctl.stop();
       el.remove();
       clearPage();

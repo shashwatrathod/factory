@@ -197,6 +197,44 @@ tr[data-agent]:hover td, tr.pick:hover td, tr.sel td { background: var(--raised)
 .econ { z-index: 11; width: min(820px, 100%); }
 .econ h3 { margin: 14px 0 4px; font-size: 13px; }
 
+/* Agents: one section per running run, one row per agent with its time lane */
+.board.agents { display: block; padding: 0 0 16px; }
+.agents > .none, .agents > .older { margin-top: 16px; }
+.agents .empty, .agents .notice { margin: 4px 16px 8px; }
+.stats { display: flex; flex-wrap: wrap; gap: 24px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--border); color: var(--text-3); }
+.stats b { color: var(--text); }
+.agent-run { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.runh { position: relative; display: flex; gap: 8px; align-items: center; min-width: 0; padding: 12px 16px 6px; color: var(--text-3); cursor: pointer; }
+.runh h2 { min-width: 0; margin: 0; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.where { font-size: 12px; }
+.runh .hit, .arow .hit { padding: 0; background: none; border: 0; text-align: left; font-weight: 510; }
+.lanes { margin: 0; padding: 0; list-style: none; }
+.arow { position: relative; display: grid; grid-template-columns: 240px minmax(120px, 1fr) 72px 64px 84px; gap: 12px; align-items: center; min-height: 40px; padding: 0 16px; }
+.arow[data-agent] { cursor: pointer; }
+.arow[data-agent]:hover { background: var(--raised); }
+.arow.axis { min-height: 20px; color: var(--text-3); font-size: 11px; }
+.arow.idle-run { display: block; padding-block: 10px; color: var(--text-3); }
+.who { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.name { min-width: 0; overflow-wrap: anywhere; }
+.name small { display: block; font-size: 12px; }
+.last, .arow .time, .usd { color: var(--text-3); font-size: 12px; text-align: right; }
+/* Above the row's cover, so the lane's and the cost's tooltips can be read. */
+.arow[data-agent] .lanebox, .arow[data-agent] .usd { position: relative; z-index: 1; }
+.lanebox { min-width: 0; color: var(--text-3); font-size: 12px; }
+.lane { display: block; overflow: visible; }
+.lane text { fill: var(--text-3); }
+.lane .base { stroke: var(--border); }
+.lane .done { fill: var(--border-2); }
+.lane .run { fill: var(--text-2); }
+.lane .quiet { fill: var(--text-3); }
+.lane .notch { fill: var(--bg); opacity: .7; }
+.lane .break { fill: var(--surface); stroke: var(--border-2); stroke-dasharray: 2 2; }
+.lane .silent { stroke: var(--text-3); stroke-width: 1.5; }
+/* In the panel there is no room for the last action. */
+.d-body .lanes { margin: 6px 0; }
+.d-body .arow { grid-template-columns: minmax(150px, 190px) minmax(60px, 1fr) 56px 76px; margin: 0 -8px; padding: 0 8px; border-radius: 6px; }
+.d-body .arow .last { display: none; }
+
 /* All projects */
 .board.all { display: block; }
 .overview { padding: 0 8px 16px; }
@@ -211,8 +249,8 @@ tr[data-agent]:hover td, tr.pick:hover td, tr.sel td { background: var(--raised)
 @media (pointer: coarse) {
   button, select, summary, textarea, .item, .nav-tab, .older-run, .ov-list li { min-height: 44px; }
   button { min-width: 44px; }
-  .card .hit, .irow .hit { min-width: 0; }
-  .irow { min-height: 44px; }
+  .card .hit, .irow .hit, .runh .hit, .arow .hit { min-width: 0; }
+  .irow, .arow[data-agent] { min-height: 44px; }
   .irow a, .decide a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   /* A table row ignores min-height; height is its minimum. */
   tr[data-agent], tr.pick, .overview tr { height: 44px; }
@@ -237,6 +275,8 @@ tr[data-agent]:hover td, tr.pick:hover td, tr.sel td { background: var(--raised)
   .drawer, .drawer.wide { width: 100%; padding: 12px 12px 0; }
   .decide { margin: 0 -12px; padding: 12px; }
   .expand { display: none; }
+  .arow, .d-body .arow { grid-template-columns: minmax(0, 1fr) 64px; }
+  .arow .lanebox, .arow .last, .arow .usd, .arow.axis { display: none; }
 }
 
 /* the project list becomes a menu */

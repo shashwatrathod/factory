@@ -49,7 +49,9 @@ Data stays in each project; the server only reads the registry and each project'
 
 The board (`board.js`, `board-model.js`) draws one card per run in pipeline-stage columns. A card opens a drawer (Agents,
 Documents, Gates, Cost, Log, `drawer.js`), with the decision bar at its foot. The Inbox (`#v=inbox`) lists the cards that
-need you with that panel beside the list, or over it on a narrow screen. "Costs" in the sidebar (`shell.js`; glyphs in `icons.js`) opens the estimate view (`economics.js`). Every
+need you with that panel beside the list, or over it on a narrow screen. Agents (`#v=agents`, `agents.js`) shows one
+time lane per agent of up to 6 running runs, asking `runs/:id` for each after every board; the panel's Agents tab draws
+the same lanes, and an open agent is fetched again when its row changes. "Costs" in the sidebar (`shell.js`; glyphs in `icons.js`) opens the estimate view (`economics.js`). Every
 request is built from an `apiBase` (`/api`, or `/api/p/<id>` in central mode). All cost figures are estimates from API list
 prices and are labelled that way; an unknown cost is shown as unknown or "n/a", never as $0.0000.
 

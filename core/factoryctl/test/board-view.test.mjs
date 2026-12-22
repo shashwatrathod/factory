@@ -511,10 +511,10 @@ test('board B-27 drawer tabs, live re-render, escaping', async () => {
   assert.ok(html.includes('#7') && html.includes('Fix it'));
 
   // Agents: role, state chip, status, duration, usd, model seen and the flag.
-  assert.ok(html.includes('implementer') && html.includes('proposer'));
-  assert.ok(html.includes('Edit lib/x.mjs') && html.includes('2m 05s') && html.includes('$0.5000'));
-  assert.ok(html.includes('no signal for 14 min'), 'stale chip');
-  const row = (id) => new RegExp(`<tr data-agent="${id}">[^]*?</tr>`).exec(html)[0];
+  assert.ok(html.includes('Implementer') && html.includes('Proposer 1'));
+  assert.ok(html.includes('Building') && html.includes('2m 05s') && html.includes('$0.5000') && !html.includes('Edit lib/x.mjs'));
+  assert.ok(html.includes('No signal for 14 min'), 'stale chip');
+  const row = (id) => new RegExp(`<li class="arow[^"]*" data-agent="${id}"[^>]*>[^]*?</li>`).exec(html)[0];
   assert.ok(!row('a1').includes('differs from configured'), 'the configured model is not flagged');
   assert.ok(row('a2').includes('differs from configured (opus)'), 'sonnet seen on an opus stage');
   assert.ok(row('a3').includes('claude-haiku-5-5') && row('a3').includes('differs from configured (sonnet)'));

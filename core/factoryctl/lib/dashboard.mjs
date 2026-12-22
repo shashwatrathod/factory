@@ -181,7 +181,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   const assets = assetDir('dashboard');
   // Open event streams, each with its scope: `single`, `all` (the All-projects page) or one project id.
   const clients = new Map();
-  const files = ['markdown.js', 'summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'economics.js', 'board.css', 'nav.js', 'projects.js', 'shell.js', 'icons.js'];
+  const files = ['markdown.js', 'summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'economics.js', 'board.css', 'nav.js', 'projects.js', 'shell.js', 'icons.js', 'agents.js'];
   const missing = { error: 'not found' };
 
   const send = (res, code, body, type = 'application/json') => {

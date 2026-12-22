@@ -4,7 +4,10 @@
 // markdown.js is only needed for the Documents tab, so it is never imported statically (a failed static import
 // would stop the whole board): `loadMarkdown` fetches it on demand.
 
+import { agentRows, differs, duration } from './agents.js';
 import { cardState, glyph } from './icons.js';
+
+export { duration };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -14,14 +17,6 @@ const TABS = [['agents', 'Agents'], ['documents', 'Documents'], ['gates', 'Gates
 const FEED = 150;
 const STATE_CLASS = { running: 'run', done: 'pass', stale: 'amber' };
 const COMPARE = [['arch/approach-', 'compare approaches'], ['arch/critique-', 'compare critiques']];
-
-/** 38m 12s, 1h 04m, 9s. */
-export function duration(n) {
-  const s = Math.max(0, Math.floor(n / 1000));
-  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
-  if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
-  return m ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`;
-}
 
 // A null usd is unknown (no transcripts, or an unpriced model); only a real 0 is $0.0000.
 const money = (n) => (typeof n === 'number' && Number.isFinite(n) ? `$${n.toFixed(4)}` : 'unknown');
@@ -97,34 +92,18 @@ function docsTab(sel, ui) {
 
 // ---- tabs --------------------------------------------------------------------------------------
 
-/** The model configured for the agent's stage: its column's, else the card's column's. */
-function configuredModel(a, card, ui) {
-  const cols = ui.columns || [];
-  return (cols.find((c) => (c.stages || []).includes(a.stage)) || cols.find((c) => c.id === card?.column))?.model ?? null;
-}
-
-const differs = (seen, configured) => !!(seen && configured && !String(seen).toLowerCase().includes(String(configured).toLowerCase()));
-
-function stateChip(a, now) {
-  if (a.state === 'stale') return chip(`no signal for ${Math.max(0, Math.floor((now - ms(a.last_seen)) / 60000))} min`, 'amber');
-  return chip(a.state, STATE_CLASS[a.state] || 'pend');
-}
-
-function agentsTab(b, ui, now) {
+function agentsTab(d, b, ui, now) {
   if (ui.agent) {
     // One agent is all the tab shows; "What happened" belongs to the list.
     const got = ui.agentData?.id === ui.agent ? ui.agentData : null;
     const back = '<button data-back="1">← Agents</button>';
     if (!got) return `<p>${back}</p><p class="empty">Loading…</p>`;
-    return got.error !== undefined ? `<p>${back}</p><p class="notice">Could not load this agent: ${esc(got.error)}</p>` : renderAgentDetail(got.data, ui);
+    if (got.error !== undefined) return `<p>${back}</p><p class="notice">Could not load this agent: ${esc(got.error)}</p>`;
+    const stale = ui.agentError ? `<p class="notice">Could not refresh this agent: ${esc(ui.agentError)}</p>` : '';
+    return `${stale}${renderAgentDetail(got.data, ui)}`;
   }
   if (!b.agents?.length) return '<p class="empty">No subagent activity recorded yet.</p>';
-  const rows = b.agents.map((a) => {
-    const conf = configuredModel(a, b.card, ui);
-    const seen = a.model_seen ? `${esc(a.model_seen)}${differs(a.model_seen, conf) ? ` <span class="mark">differs from configured (${esc(conf)})</span>` : ''}` : '—';
-    return `<tr data-agent="${esc(a.agent_id)}"><td>${esc(a.role || a.agent)}<br><small>${esc(a.stage ?? '')}</small></td><td>${seen}</td><td>${stateChip(a, now)}</td><td>${esc(a.status ?? '')}</td><td>${a.ms ? duration(a.ms) : '—'}</td><td>${money(a.usd)}</td></tr>`;
-  });
-  return `${table(['Agent', 'Model seen', 'State', 'Status', 'Time', 'USD (estimate)'], rows)}`;
+  return agentRows({ ...d, board: b }, { columns: ui.columns, now });
 }
 
 // ---- one agent ----------------------------------------------------------------------------------
@@ -295,7 +274,7 @@ export function renderDrawer(d, ui = {}) {
   Object.assign(ui, { files: sel.files, gateSeen: sel.gateSeen });
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'agents';
   const now = nowOf(ui);
-  const body = { agents: () => agentsTab(b, ui, now) + (ui.agent ? '' : happened(d)), documents: () => docsTab(sel, ui), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
+  const body = { agents: () => agentsTab(d, b, ui, now) +(ui.agent ? '' : happened(d)), documents: () => docsTab(sel, ui), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
   const arch = typeof d.arch_needed === 'boolean' ? `${d.arch_needed ? '' : 'no '}design discussion needed` : null;
   const facts = [d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, card.round > 1 ? `round ${card.round}` : null, d.unattended ? 'unattended' : null, arch].filter(Boolean).join(' · ');
   const title = card.title || d.task;
@@ -314,7 +293,9 @@ ${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.n
 <div class="d-body" role="tabpanel">${body}</div>${decideBar(d, card, ui)}`;
 }
 
-const CONTROLS = 'button,a,summary,textarea,tr[data-agent]';
+const CONTROLS = 'button,a,summary,textarea';
+// A change in any of these means the open agent has something new to say.
+const WATCHED = ['state', 'last_seen', 'ended', 'ms', 'status', 'usd', 'model_seen'];
 /** Which control this is, whatever a redraw did to the element: its data attributes say it. */
 const identity = (node) => JSON.stringify(Object.entries(node?.dataset || {}).sort());
 
@@ -329,10 +310,14 @@ const identity = (node) => JSON.stringify(Object.entries(node?.dataset || {}).so
 export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold = () => false, onClose = () => {}, loadMarkdown: load = loadMarkdown, copy = (text) => navigator.clipboard.writeText(text) }) {
   let [stopped, run, detail, gen, columns, markdown] = [false, null, null, 0, [], undefined];
   let [ui, asking] = [newUi(), null];
+  // A passive repaint was skipped because a comment was being typed.
+  let owed = false;
   const fresh = () => newUi({ drafts, draftKey: keyOf, columns, now, markdown });
 
   function paint(active = false) {
-    if (stopped || !run || (!active && hold())) return;
+    if (stopped || !run) return;
+    if (!active && hold()) { owed = true; return; }
+    owed = false;
     if (!active) ui.scroll = el.scrollTop;
     const held = el.ownerDocument?.activeElement;
     const had = held && held !== el && el.contains?.(held) ? identity(held) : null;
@@ -341,7 +326,6 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     // Without a run yet there is still a way to close the panel.
     el.innerHTML = detail ? renderDrawer(detail, ui)
       : `<div class="d-head"><b class="title">Run</b>${ui.inline ? '' : '<button class="close" data-close="1" aria-label="Close">×</button>'}</div>${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
-    for (const r of el.querySelectorAll?.('tr[data-agent]') || []) r.tabIndex = 0; // agent rows are reachable by keyboard
     el.scrollTop = ui.scroll;
     if (had) {
       // The same control gets the focus back; one that is gone leaves it in the panel.
@@ -373,16 +357,47 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     if (changed) paint();
   }
 
-  /** Asks for one agent's detail; the answer is dropped when the drawer moved on, closed or stopped. */
-  async function openAgent(id) {
+  /** The open agent's row in the run, as far as a change in it matters; null without one. */
+  const rowOf = (id) => {
+    const a = detail?.board?.agents?.find((x) => x.agent_id === id);
+    return a ? JSON.stringify(WATCHED.map((k) => a[k] ?? null)) : null;
+  };
+
+  /**
+   * Asks for one agent's detail; the answer is dropped when the drawer moved on, closed or stopped. A failed
+   * refresh keeps what is shown. Changes while the request is out give one more afterwards.
+   */
+  async function fetchAgent(id) {
     const [mine, id0] = [gen, run];
-    [ui.agent, ui.agentData, ui.sec] = [id, null, {}];
-    paint(true);
+    const request = { again: false };
+    ui.request = request;
     let v;
     try { v = { id, data: await api(`${apiBase}/runs/${encodeURIComponent(id0)}/agents/${encodeURIComponent(id)}`) }; } catch (e) { v = { id, error: e.message }; }
-    if (stopped || mine !== gen || ui.agent !== id) return;
-    ui.agentData = v;
+    if (stopped || mine !== gen || ui.agent !== id || ui.request !== request) return;
+    ui.request = null;
+    const first = !ui.agentData;
+    if (v.error !== undefined && ui.agentData?.data) ui.agentError = v.error;
+    else [ui.agentData, ui.agentError] = [v, ''];
+    paint(first);
+    if (request.again) fetchAgent(id);
+  }
+
+  function openAgent(id) {
+    [ui.agent, ui.agentData, ui.agentError, ui.sec, ui.row] = [id, null, '', {}, rowOf(id)];
     paint(true);
+    fetchAgent(id);
+  }
+
+  function refreshAgent() {
+    if (!ui.agent) return;
+    const row = rowOf(ui.agent);
+    if (row === null || row === ui.row) return;
+    const known = ui.row !== null;
+    ui.row = row;
+    // Without an earlier row the request that opened the agent already has this.
+    if (!known) return;
+    if (ui.request) ui.request.again = true;
+    else fetchAgent(ui.agent);
   }
 
   /** Asks for the running containers, one request at a time; a failure replaces the list with its message. */
@@ -418,8 +433,17 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
         ui.tab = kind === 'gate' ? 'documents' : kind ? 'gates' : 'agents';
       }
       paint();
+      refreshAgent();
       sync();
     },
+    /** Shows one agent of the open run. */
+    openAgent(id) {
+      if (stopped || !run) return;
+      ui.tab = 'agents';
+      openAgent(String(id));
+    },
+    /** The comment box lost the focus: make up a repaint it held back. */
+    resume() { if (owed) paint(); },
     setInline(inline) {
       if (stopped || !run) return;
       ui.inline = inline;
