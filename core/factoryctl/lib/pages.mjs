@@ -131,10 +131,14 @@ function repository(root, run, prefix) {
       (docs.get(stem) ?? docs.set(stem, {}).get(stem))[kind] = { name, real, parts };
     }
   }
-  const shown = [...docs.keys()].sort().slice(0, LIMIT).map((k) => docs.get(k));
+  // By full path; a pair stands where its first file does (`.html` sorts before `.md`).
+  const first = (d) => (d.html ?? d.md).name;
+  const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const shown = [...docs.values()].sort((a, b) => byName(first(a), first(b))).slice(0, LIMIT);
+  const pages = shown.flatMap((d) => (d.html ? [d.html] : [])).sort((a, b) => byName(a.name, b.name));
   return {
-    files: shown.flatMap((d) => (d.md ? [d.md.name] : [])),
-    pages: Object.fromEntries(shown.flatMap((d) => (d.html && prefix ? [[d.html.name, urlOf(prefix, d.html.real, d.html.parts)]] : []))),
+    files: shown.flatMap((d) => (d.md ? [d.md.name] : [])).sort(),
+    pages: Object.fromEntries(prefix ? pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)]) : []),
     truncated: docs.size > LIMIT,
   };
 }
@@ -174,6 +178,14 @@ export function gateVersion(root, id, name) {
 export function documentsView(root, id, page) {
   const run = loadRun(root, id);
   const prefix = page && `/page/${page.project}/${encodeURIComponent(run.id)}/${pageKey(page.token, page.project, run.id)}/`;
+  // Versions before page addresses: a file edited in between then gets an old version, which is refused, not a new one.
+  const versions = {};
+  for (const file of walk(path.join(runDir(root, run.id), 'gates'))) {
+    const gate = /^approval-([\w-]+)\.json$/.exec(file.join('/'))?.[1];
+    if (!gate || readGate(root, run.id, gate)?.status !== 'pending') continue;
+    const version = gateVersion(root, run.id, gate);
+    if (version) versions[gate] = version;
+  }
   const own = runFolders(root, run.id);
   const pages = {};
   for (const sub of prefix ? ['arch', 'spec'] : []) {
@@ -182,13 +194,6 @@ export function documentsView(root, id, page) {
       const real = /\.html$/.test(rest.at(-1)) && resolveIn(root, own, parts);
       if (real) pages[[sub, ...rest].join('/')] = urlOf(prefix, real, parts);
     }
-  }
-  const versions = {};
-  for (const file of walk(path.join(runDir(root, run.id), 'gates'))) {
-    const gate = /^approval-([\w-]+)\.json$/.exec(file.join('/'))?.[1];
-    if (!gate || readGate(root, run.id, gate)?.status !== 'pending') continue;
-    const version = gateVersion(root, run.id, gate);
-    if (version) versions[gate] = version;
   }
   return { documents: { format: 'markdown' }, pages, versions, repository: repository(root, run, prefix) };
 }
@@ -208,6 +213,19 @@ const same = (a, b) => {
 };
 
 /**
+ * The refused path for the log, without the key. Control and invisible characters go first, so they cannot split the
+ * key past the removal, and removal repeats, so taking one copy out cannot join another. A segment that does not
+ * decode still has its `%XX` bytes turned into characters for the same reason.
+ */
+function loggable(segments, key) {
+  let out = segments.map((s) => {
+    try { return decodeURIComponent(s); } catch { return s.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))); }
+  }).join('/').replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '');
+  while (out.includes(key)) out = out.replaceAll(key, '');
+  return out;
+}
+
+/**
  * `GET /page/<project>/<run>/<key>/<path from the repository root>`. The path is taken as sent, not normalised, so a
  * `..` in it is refused and never applied. Every refusal looks the same.
  */
@@ -225,8 +243,7 @@ export function servePage(req, res, { token, resolve, readFile = fs.readFileSync
     if (req.method === 'GET' && root && parts.every((p) => p !== null)) file = resolveIn(root, allowed(root, loadRun(root, id)), parts);
   } catch { /* a run or project that cannot be read has no pages */ }
   if (!file) {
-    const shown = segments.slice(3).map((s, i) => parts[i] ?? s).join('/');
-    console.error(`page refused: ${shown.replaceAll(key, '').replace(/[\p{Cc}\u2028\u2029]/gu, '')}`);
+    console.error(`page refused: ${loggable(segments.slice(3), key)}`);
     return missing();
   }
   let body;

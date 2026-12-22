@@ -10873,10 +10873,13 @@ function repository(root, run, prefix) {
       (docs.get(stem) ?? docs.set(stem, {}).get(stem))[kind] = { name, real: real3, parts };
     }
   }
-  const shown = [...docs.keys()].sort().slice(0, LIMIT).map((k) => docs.get(k));
+  const first = (d) => (d.html ?? d.md).name;
+  const byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const shown = [...docs.values()].sort((a, b) => byName(first(a), first(b))).slice(0, LIMIT);
+  const pages = shown.flatMap((d) => d.html ? [d.html] : []).sort((a, b) => byName(a.name, b.name));
   return {
-    files: shown.flatMap((d) => d.md ? [d.md.name] : []),
-    pages: Object.fromEntries(shown.flatMap((d) => d.html && prefix ? [[d.html.name, urlOf(prefix, d.html.real, d.html.parts)]] : [])),
+    files: shown.flatMap((d) => d.md ? [d.md.name] : []).sort(),
+    pages: Object.fromEntries(prefix ? pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)]) : []),
     truncated: docs.size > LIMIT
   };
 }
@@ -10911,6 +10914,13 @@ function gateVersion(root, id, name) {
 function documentsView(root, id, page) {
   const run = loadRun(root, id);
   const prefix = page && `/page/${page.project}/${encodeURIComponent(run.id)}/${pageKey(page.token, page.project, run.id)}/`;
+  const versions = {};
+  for (const file of walk(path18.join(runDir(root, run.id), "gates"))) {
+    const gate = /^approval-([\w-]+)\.json$/.exec(file.join("/"))?.[1];
+    if (!gate || readGate(root, run.id, gate)?.status !== "pending") continue;
+    const version = gateVersion(root, run.id, gate);
+    if (version) versions[gate] = version;
+  }
   const own = runFolders(root, run.id);
   const pages = {};
   for (const sub of prefix ? ["arch", "spec"] : []) {
@@ -10919,13 +10929,6 @@ function documentsView(root, id, page) {
       const real3 = /\.html$/.test(rest.at(-1)) && resolveIn(root, own, parts);
       if (real3) pages[[sub, ...rest].join("/")] = urlOf(prefix, real3, parts);
     }
-  }
-  const versions = {};
-  for (const file of walk(path18.join(runDir(root, run.id), "gates"))) {
-    const gate = /^approval-([\w-]+)\.json$/.exec(file.join("/"))?.[1];
-    if (!gate || readGate(root, run.id, gate)?.status !== "pending") continue;
-    const version = gateVersion(root, run.id, gate);
-    if (version) versions[gate] = version;
   }
   return { documents: { format: "markdown" }, pages, versions, repository: repository(root, run, prefix) };
 }
@@ -10938,6 +10941,17 @@ var same = (a, b) => {
   const [x, y] = [Buffer.from(a), Buffer.from(b)];
   return x.length === y.length && crypto5.timingSafeEqual(x, y);
 };
+function loggable(segments, key) {
+  let out = segments.map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    }
+  }).join("/").replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "");
+  while (out.includes(key)) out = out.replaceAll(key, "");
+  return out;
+}
 function servePage(req, res, { token, resolve, readFile: readFile2 = fs18.readFileSync }) {
   const [, , ...segments] = req.url.split(/[?#]/)[0].split("/");
   const decoded = segments.map((s) => {
@@ -10957,8 +10971,7 @@ function servePage(req, res, { token, resolve, readFile: readFile2 = fs18.readFi
   } catch {
   }
   if (!file) {
-    const shown = segments.slice(3).map((s, i) => parts[i] ?? s).join("/");
-    console.error(`page refused: ${shown.replaceAll(key, "").replace(/[\p{Cc}\u2028\u2029]/gu, "")}`);
+    console.error(`page refused: ${loggable(segments.slice(3), key)}`);
     return missing();
   }
   let body;

@@ -674,6 +674,11 @@ function mountProject(apiBase, name) {
     const b = e.target.closest?.('button[data-act]');
     if (!b) return;
     const { run, gate, act } = b.dataset;
+    if (drawer.unread(run, gate)) {
+      drawer.refused(run, 'The current version of this document has not loaded here. Read it in the Documents tab (press Reload if offered), then decide again.');
+      ctl.refresh();
+      return;
+    }
     const version = drawer.version(run, gate);
     if (!drawer.sending(run)) return; // one decision at a time
     const refused = (m) => {

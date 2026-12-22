@@ -26,7 +26,7 @@ const nowOf = (ui) => (typeof ui.now === 'function' ? ui.now() : ui.now ?? Date.
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}</tbody></table></div>`;
 
 /** The drawer's own state: what the operator chose, kept across re-renders. */
-export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, view: {}, frame: null, seen: {}, scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, inline: false, wide: false, sec: {}, sending: false, refusal: '', decided: null, copied: false, ...over });
+export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, view: {}, frame: null, shown: {}, seen: {},scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, inline: false, wide: false, sec: {}, sending: false, refusal: '', decided: null, copied: false, ...over });
 
 // ---- documents ---------------------------------------------------------------------------------
 
@@ -154,8 +154,12 @@ function docsTab(d, sel, ui) {
   return { body: `${head}${bar}\n<div class="panes">${panes.join('\n')}</div>`, frame: null };
 }
 
-/** Remembers the version of the pending gate's document that this render puts on screen. */
+/**
+ * Notes which documents this render puts on screen (or starts loading), and the version of the pending gate's one
+ * when what is shown is known to be that version.
+ */
 function remember(d, ui, sel, frame) {
+  for (const f of frame ? [frame.doc] : sel.files) if (ui.shown) ui.shown[htmlOf(f)] = true;
   const gate = gateOf(d);
   if (!gate?.artifact || !ui.seen) return;
   const shown = frame
@@ -566,6 +570,14 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     },
     /** The version of the gate's document that was last on screen, to send with a decision; undefined if never shown. */
     version: (id, gate) => (id === run ? ui.seen[gate] : undefined),
+    /**
+     * True when the gate's document has been on screen, but never as the version there is to approve: opened before the
+     * gate, or still loading. A decision would then carry no version, so it must not be sent.
+     */
+    unread(id, gate) {
+      const artifact = detail?.gates?.find((g) => g.name === gate && g.status === 'pending')?.artifact;
+      return id === run && !!artifact && detail.versions?.[gate] !== undefined && !!ui.shown[htmlOf(artifact)] && ui.seen[gate] === undefined;
+    },
     /** The comment box lost the focus: make up a repaint it held back. */
     resume() { if (owed) paint(); },
     setInline(inline) {

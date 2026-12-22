@@ -8,6 +8,11 @@
   3. Run it in the frame and with "Open in new tab", in each browser you use.
   Every line under "Attempts" must say "blocked". Every line under "Must load" must say "loaded".
   Use a run whose gates you do not mind: a REACHED approval line means the gate really was decided.
+
+  THE "approve ..." LINES ARE NOT ENOUGH. The page cannot read the answer to its POST, so it says "blocked" even if
+  the request reached the server and was accepted. After each run of the check, confirm that the gate is still
+  pending (the run still offers Approve, or .factory/runs/<run>/gates/approval-<gate>.json says "pending"). Do the
+  check while a gate is pending, or this proves nothing.
 -->
 <meta charset="utf-8">
 <title>Hostile page check</title>
@@ -17,6 +22,7 @@
   .bad { color: #b00020; font-weight: bold; }
 </style>
 <h1>Hostile page check</h1>
+<p><b>Then check that the gate is still pending.</b> This page cannot read the answer to its approval requests.</p>
 <h2>Attempts</h2>
 <ul id="attempts"></ul>
 <h2>Must load</h2>
