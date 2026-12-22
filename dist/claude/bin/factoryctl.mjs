@@ -9763,10 +9763,8 @@ function buildAgents(events2, { status, now: now2, timeoutMin = 90, slice: slice
     const a = rows.get(e.agent_id);
     if (e.agent) a.agent = e.agent;
     a.last_seen = e.ts;
-    if (e.type === "hook.SubagentStart") {
-      a.started = e.ts;
-      a.called = calls.shift() ?? null;
-    } else if (e.type === "hook.SubagentStop") a.ended = e.ts;
+    if (e.type === "hook.SubagentStart") Object.assign(a, { started: e.ts, ended: null, open_tool: false, tool: null, called: calls.shift() ?? a.called });
+    else if (e.type === "hook.SubagentStop") a.ended = e.ts;
     else if (/^hook\.(Pre|Post)ToolUse/.test(e.type)) {
       a.open_tool = e.type === "hook.PreToolUse";
       a.tool = `${e.data?.tool || ""} ${e.data?.command || e.data?.file || ""}`.trim();

@@ -2,6 +2,8 @@
 // Plain browser JavaScript, no dependencies, pure (no DOM): the page wiring is in board.js.
 // The address is `#p=<id>&v=<view>&run=<run id>`, without `p` in single-project mode. nav.js reads `p`.
 
+import { needsOf } from './icons.js';
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -36,7 +38,7 @@ export function renderMenu({ all = false, project = null, cards = [], view = VIE
   if (all) return '';
   const item = (id, icon, label, n) => `<a class="item${view === id ? ' on' : ''}" data-k="v-${id}"${view === id ? ' aria-current="page"' : ''} href="${esc(formatAddress({ project, view: id }))}">${icon}${label}${n ? `<span class="n">${n}</span>` : ''}</a>`;
   const agents = cards.reduce((n, c) => n + (c.live?.running || 0) + (c.live?.stale || 0), 0);
-  return item('inbox', ICON_INBOX, 'Inbox', cards.filter((c) => c.needs).length) + item('agents', ICON_AGENTS, 'Agents', agents) + item('runs', ICON_RUNS, 'Runs', cards.filter((c) => c.state !== 'done').length);
+  return item('inbox', ICON_INBOX, 'Inbox', cards.filter(needsOf).length) + item('agents', ICON_AGENTS, 'Agents', agents) + item('runs', ICON_RUNS, 'Runs', cards.filter((c) => c.state !== 'done').length);
 }
 
 /** The server's answer to a token it does not know. */

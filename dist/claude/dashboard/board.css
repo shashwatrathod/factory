@@ -37,8 +37,8 @@ button.pri:hover { background: #5560c4; }
 .item:hover, .item.on { background: var(--hover); color: var(--text); }
 .item .n { margin-left: auto; color: var(--text-3); }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 8px 8px 8px 0; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
-.bar { display: flex; gap: 8px; align-items: center; flex: none; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--border); }
-.bar h1 { margin: 0; font-size: 13px; }
+header.bar { display: flex; gap: 8px; align-items: center; flex: none; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+header.bar h1 { margin: 0; font-size: 13px; }
 .menu-btn, .scrim { display: none; }
 .note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--border); color: var(--text-2); }
 .banner { border: 1px solid var(--bad); color: var(--bad); border-radius: 6px; padding: 8px 12px; margin: 10px 16px; overflow-wrap: anywhere; }

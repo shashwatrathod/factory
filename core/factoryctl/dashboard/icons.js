@@ -26,11 +26,17 @@ const SHAPES = {
   skip: () => line('M4 7h6'),
 };
 
+/** For a waiting run with nothing to approve: it was sent back with questions, or is approved and not yet resumed. */
+export const ASK = 'Answer the questions or resume in Claude Code';
+
+/** What a card needs from the operator. The board sends no `needs` for a waiting run without a pending gate. */
+export const needsOf = (c) => c.needs || (c.state === 'waiting' ? { kind: 'answer' } : null);
+
 /** A card's state as `[glyph kind, accessible name, one line of text]`; the text is not escaped. */
 export function cardState(c) {
   const text = c.live?.text;
   if (c.state === 'done') return ['done', 'Done', ''];
-  if (c.state === 'waiting') return ['need', 'Needs you', text || (c.needs?.gate ? `Approve the ${c.needs.gate}` : 'Waiting for you')];
+  if (c.state === 'waiting') return ['need', 'Needs you', text || (c.needs?.gate ? `Approve the ${c.needs.gate}` : ASK)];
   if (c.state === 'pr') return ['pr', 'Needs your review', text || 'Review the pull request'];
   if (c.state === 'blocked' || c.state === 'failed') return ['blocked', 'Stopped', text || (c.needs?.reason ? `Stopped: ${c.needs.reason}` : 'Stopped')];
   if (c.live?.running > 0) return ['running', 'Running', text || 'Running'];

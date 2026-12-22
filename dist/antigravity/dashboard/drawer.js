@@ -5,7 +5,7 @@
 // would stop the whole board): `loadMarkdown` fetches it on demand.
 
 import { agentRows, differs, duration } from './agents.js';
-import { cardState, glyph } from './icons.js';
+import { ASK, cardState, glyph, needsOf } from './icons.js';
 
 export { duration };
 
@@ -244,7 +244,7 @@ function decideBar(d, card, ui) {
   const n = card?.needs;
   const done = ui.decided;
   if (done && (!n || (n.kind === 'gate' && done.key === `${n.gate}/${requestedAt(d, n.gate)}`))) return `<div class="decide"><p role="status">${done.text}</p></div>`;
-  if (!n) return '';
+  if (!n) return card && needsOf(card) ? `<div class="decide"><p>${ASK}.</p></div>` : '';
   if (n.kind === 'gate') {
     const key = (ui.draftKey || ((run, gate) => `${run}/${gate}`))(d.id, n.gate);
     const at = `data-run="${esc(d.id)}" data-gate="${esc(n.gate)}"${ui.sending ? ' disabled=""' : ''}`;

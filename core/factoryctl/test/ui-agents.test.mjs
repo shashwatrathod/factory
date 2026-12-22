@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { renderAgents, agentWords, agentRows } from '../dashboard/agents.js';
 import { renderDrawer, createDrawer, newUi } from '../dashboard/drawer.js';
 import { renderMenu, parseAddress } from '../dashboard/shell.js';
+import { buildAgents } from '../dashboard/board-model.js';
+import { inboxOrder, renderNeeds, renderColumns } from '../dashboard/board.js';
+import { buildOverview, renderOverview } from '../dashboard/projects.js';
 
 const DASH = fileURLToPath(new URL('../dashboard/', import.meta.url));
 const NOW = '2026-12-15T12:00:00.000Z';
@@ -100,6 +103,52 @@ async function page(t, tag, routes, { hash = '#v=agents', mode = 'single' } = {}
 }
 
 const runsOf = (urls) => urls.filter((u) => /\/runs\/[^/]+$/.test(u));
+
+test('ui review: only the page header rule styles a bar, not a lane bar', () => {
+  const selectors = [...file('board.css').replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()));
+  const lane = selectors.filter((s) => /(^|[\s>+~])\.(bar|run|quiet|done)(?![\w-])[^\s>+~]*(\s+h1)?$/.test(s) && !s.startsWith('.lane '));
+  assert.deepEqual(lane, []);
+  assert.match(file('board.css'), /header\.bar\s*\{[^}]*height:\s*44px/);
+});
+
+test('ui review: an agent started again is working again', () => {
+  const hook = (type, ts, data) => ({ type: `hook.${type}`, ts, agent: 'factory-implementer', agent_id: 'a1', data });
+  const events = [
+    { type: 'hook.PreToolUse', ts: at(30), data: { tool: 'Agent', description: 'Build it' } },
+    hook('SubagentStart', at(30)), hook('PreToolUse', at(29), { tool: 'Bash' }), hook('SubagentStop', at(20)),
+    hook('SubagentStart', at(2)),
+  ];
+  const build = (list) => buildAgents(list, { status: 'running', now: new Date(NOW) })[0];
+  const a = build(events);
+  assert.deepEqual([a.state, a.ended, a.started, a.ms, a.status], ['running', null, at(2), 0, 'Build it']);
+  const stopped = build([...events, hook('SubagentStop', at(1))]);
+  assert.deepEqual([stopped.state, stopped.ended, stopped.ms], ['done', at(1), 60000]);
+});
+
+test('ui review: a waiting run with nothing to approve is in Inbox and its count', () => {
+  const asked = card({ id: 'q1', title: BAD, status: 'awaiting_human', state: 'waiting', live: { text: null, running: 0, stale: 0 } });
+  const b = board([asked]);
+  const words = 'Answer the questions or resume in Claude Code';
+  assert.deepEqual(inboxOrder(b.cards).map((c) => c.id), ['q1']);
+  const list = renderNeeds(b);
+  for (const s of ['Needs you (1)', 'data-need="q1"', words]) assert.ok(list.includes(s), s);
+  assert.ok(!list.includes('<img') && !list.includes('data-act'));
+  assert.ok(renderColumns(b, {}).includes(words), 'the card says it too');
+  assert.match(renderMenu({ cards: b.cards }), /Inbox<span class="n">1<\/span>/);
+  const d = detail('q1', [], { status: 'awaiting_human', board: { card: asked, rounds: [], agents: [], economics: {} } });
+  const panel = renderDrawer(d, newUi());
+  assert.match(panel, new RegExp(`<div class="decide"><p>${words}`));
+  assert.ok(!panel.includes('data-act'));
+  assert.match(renderDrawer(d, { ...newUi(), decided: { key: 'spec/t1', text: 'Approved.' } }), /role="status">Approved\./);
+  const over = buildOverview([{ id: APP, name: 'demo' }], { [APP]: b }, Date.parse(NOW));
+  assert.equal(over.needs.length, 1);
+  assert.ok(renderOverview(over).includes(`<span class="what">${words}</span>`), 'not red');
+});
+
+test('ui review: the tab title counts a waiting run with nothing to approve', async (t) => {
+  const p = await page(t, 'asked', (url) => (url === '/api/board' ? json(board([card({ status: 'awaiting_human', state: 'waiting' })])) : json(detail())));
+  assert.ok(p.doc.title.startsWith('(1) '), p.doc.title);
+});
 
 test('ui B-28 agents view', async (t) => {
   const cards = [

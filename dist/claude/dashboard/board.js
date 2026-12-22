@@ -7,7 +7,7 @@ import { duration, renderAgents, shownRuns } from './agents.js';
 import { titleOf } from './board-model.js';
 import { createDrawer } from './drawer.js';
 import { createEconomics } from './economics.js';
-import { cardState, glyph } from './icons.js';
+import { cardState, glyph, needsOf } from './icons.js';
 import { apiBaseFor, buildNav, loadProjects, parseHash, renderNav, viewOf } from './nav.js';
 import { buildOverview, loadBoards, renderOverview } from './projects.js';
 import { BAD_TOKEN, errorText, formatAddress,parseAddress, renderMenu, stoppedText, tabTitle } from './shell.js';
@@ -149,13 +149,13 @@ ${body}</section>`;
   return empty + cols.join('\n');
 }
 
-const GROUPS = [['gate', 'Approvals'], ['blocked', 'Stopped'], ['pr', 'Pull requests']];
+const GROUPS = [['gate', 'Approvals'], ['answer', 'Questions'], ['blocked', 'Stopped'], ['pr', 'Pull requests']];
 
 /** The cards that need the operator, in the Inbox's order: by group, newest first as the board sends them. */
-export const inboxOrder = (cards) => GROUPS.flatMap(([kind]) => (cards || []).filter((c) => c.needs?.kind === kind));
+export const inboxOrder = (cards) => GROUPS.flatMap(([kind]) => (cards || []).filter((c) => needsOf(c)?.kind === kind));
 
 function needHtml(c, ctx) {
-  const n = c.needs;
+  const n = needsOf(c);
   const [kind, name, ask] = cardState({ ...c, live: null });
   let where = '';
   if (n.kind === 'pr') {
@@ -174,7 +174,7 @@ export function renderNeeds(board, ctx = {}) {
   const list = inboxOrder(board.cards);
   if (!list.length) return '<div class="none"><b>Nothing needs you</b><p class="empty">Approvals, stopped runs and pull requests to review show up here.</p></div>';
   const groups = GROUPS.map(([kind, label]) => {
-    const own = list.filter((c) => c.needs.kind === kind);
+    const own = list.filter((c) => needsOf(c).kind === kind);
     return own.length ? `<h3 class="group">${label}</h3>\n${own.map((c) => needHtml(c, ctx)).join('\n')}` : '';
   }).filter(Boolean);
   return `<h2 class="inbox-head">Needs you (${list.length})</h2>\n${groups.join('\n')}`;
@@ -607,7 +607,7 @@ function mountProject(apiBase, name) {
       selectFirst(false);
       draw(ms(board.server_now));
       drawMenu();
-      document.title = tabTitle(board.repo, (board.cards || []).filter((c) => c.needs).length);
+      document.title = tabTitle(board.repo, inboxOrder(board.cards).length);
       // Another run left the board since the older runs were listed: it is missing from that list.
       if (older?.state === 'loaded' && board.hidden_done > asked) showOlder(true);
     },
@@ -784,7 +784,7 @@ function mountAll(onPayload) {
     board({ payload, boards }) {
       econ.refresh();
       at = ms(payload.server_now) || Date.now();
-      document.title = tabTitle('All projects', Object.values(boards).flatMap((b) => b.cards || []).filter((c) => c.needs).length);
+      document.title = tabTitle('All projects', inboxOrder(Object.values(boards).flatMap((b) => b.cards || [])).length);
       // Draw first: onPayload may switch to a project, which stops this view and clears the page; the overview must never land in the project's area.
       main.innerHTML = renderOverview(buildOverview(payload.projects, boards, ms(payload.server_now) || Date.now()));
       onPayload(payload);
