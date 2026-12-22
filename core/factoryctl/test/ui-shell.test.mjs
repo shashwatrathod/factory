@@ -326,7 +326,9 @@ test('ui B-13 card content and live line', () => {
   assert.ok(!out.includes('tabindex'));
   assert.match(out, /<p class="sum" title="Round 1 was rejected · from verify\.json">Round 1 was rejected<\/p>/);
   assert.ok(!out.includes('>implement<'), 'no stage, branch or model chip on a card');
-  assert.match(file('board.css'), /\.sum\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
+  assert.match(file('board.css'), /\.card \.sum\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
+  assert.match(file('board.css'), /\.irow \.sum\s*\{[^}]*-webkit-line-clamp:\s*2/);
+  assert.ok(!/(^|\})\s*\.sum\s*\{[^}]*nowrap/m.test(file('board.css')), 'the one-line rule is for cards only');
   assert.match(file('board.css'), /\.hit::after\s*\{[^}]*inset:\s*0/);
 
   const states = [

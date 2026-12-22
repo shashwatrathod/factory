@@ -119,7 +119,9 @@ textarea { display: block; width: 100%; padding: 6px 8px; background: var(--surf
 .live .msg::first-letter { text-transform: uppercase; }
 .card.waiting .live, .card.pr .live { color: var(--accent-text); }
 .card.blocked .live, .card.failed .live { color: var(--bad); }
-.sum { margin: 0; min-width: 0; color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sum { margin: 0; color: var(--text-3); font-size: 12px; }
+.card .sum { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow .sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .time { white-space: nowrap; }
 .card .foot { flex-wrap: wrap; gap: 2px 12px; margin-top: 10px; font-size: 12px; }
 .ids { min-width: 0; }
