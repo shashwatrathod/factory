@@ -506,6 +506,79 @@ test('ui B-36 the local update changes text and attributes in place', async () =
   assert.equal(morph(from, elem('div', {}, elem('span', {}))), false, 'another shape is redrawn whole');
 });
 
+test('ui B-33 a redraw behind the panel does not take its focus', async (t) => {
+  const real = Date.now;
+  let skew = 0;
+  Date.now = () => real() + skew;
+  t.after(() => { Date.now = real; });
+  const p = await page(t, 'steal', (url) => (url === '/api/board' ? json(board([card()])) : json(detail())));
+  await p.click(p.els.cols, 'li[data-agent]', { run: 'r1', agent: 'a1' });
+  const row = { dataset: { k: 'a-r1-a1' } };
+  let moved = 0;
+  p.doc.activeElement = row; // the same row, in the panel
+  p.els.cols.contains = (node) => node !== row;
+  p.els.cols.querySelectorAll = () => [{ dataset: { k: 'a-r1-a1' }, focus: () => moved++ }];
+  await p.live();
+  skew = 2000;
+  await p.tick();
+  assert.equal(moved, 0, 'the view behind does not hold the focus');
+  p.els.cols.contains = () => true;
+  await p.live();
+  skew = 5000;
+  await p.tick();
+  assert.ok(moved >= 2, 'and gives it back when it does');
+});
+
+test('ui B-33 an answer waits while the pointer is down', async (t) => {
+  let title = 'before';
+  let live = 1;
+  const p = await page(t, 'pressed', (url) => {
+    if (url === '/api/board') return json(board([card({ title, live: { running: live, stale: 0 } })]));
+    return json(detail('r1', [agent()], { branch: title }));
+  });
+  await p.click(p.els.cols, '[data-open]', { open: 'r1' });
+  await sleep(1100);
+  for (const fn of p.win.on.pointerdown) fn();
+  const shown = () => [p.els.cols.innerHTML, p.panel().innerHTML, p.els.menu.innerHTML];
+  const held = shown();
+  [title, live] = ['after', 2];
+  await p.live();
+  assert.deepEqual(shown(), held);
+  for (const fn of p.win.on.pointerup) fn();
+  await sleep(20);
+  assert.ok(p.els.cols.innerHTML.includes('after') && p.panel().innerHTML.includes('after'));
+  assert.ok(p.els.menu.innerHTML.includes('Agents<span class="n">2</span>'));
+});
+
+test('ui B-31 pause labels never overprint', () => {
+  // At least this much of a lane per character, so labels placed by it fit any lane of 180px or more.
+  const CHAR = (100 * 6) / 180;
+  const spans = (html) => [...html.matchAll(/<text(?: class="\w+")? x="([\d.]+)%?" y="14" text-anchor="(\w+)">([^<]*)<\/text>/g)].map(([, x, anchor, label]) => {
+    const width = label.length * CHAR;
+    const left = Number(x) - { start: 0, middle: width / 2, end: width }[anchor];
+    return { left, right: left + width, label };
+  });
+  const done = (id, from, to) => agent({ agent_id: id, state: 'done', started: at(from), ended: at(to) });
+  const cases = {
+    early: [done('a', 2000, 1999.9), done('b', 1900, 1899.9), agent({ agent_id: 'c', started: at(600) })],
+    late: [done('a', 2000, 1000), done('b', 500, 499.9), agent({ agent_id: 'c', started: at(0.05) })],
+    adjacent: [done('a', 3000, 2500), done('b', 2000, 1999.9), agent({ agent_id: 'c', started: at(1400) })],
+  };
+  for (const [name, agents] of Object.entries(cases)) {
+    const html = rows(agents);
+    const labels = spans(html);
+    assert.ok(labels.length >= 3, `${name}: a pause is still labelled ${JSON.stringify(labels)}`);
+    assert.equal(labels.at(-1).label, 'now', name);
+    const sorted = [...labels].sort((a, b) => a.left - b.left);
+    assert.deepEqual(sorted, labels, `${name}: in order`);
+    for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i].left >= sorted[i - 1].right, `${name}: ${JSON.stringify(sorted)}`);
+    assert.equal(count(row(html, 'c'), /<title>\d+\w pause<\/title>/g), 2, `${name}: both keep their tooltip`);
+  }
+  const css = file('board.css');
+  assert.match(css, /\.lanebox\s*\{[^}]*container-type:\s*inline-size/);
+  assert.match(css, /@container \(max-width: 179px\) \{\s*\.lane \.pause\s*\{\s*display:\s*none/);
+});
+
 test('ui review: a repaint skipped while a comment is typed is made up afterwards', async (t) => {
   let typing = false;
   const el = { innerHTML: '', scrollTop: 0, hidden: true, focus() {} };

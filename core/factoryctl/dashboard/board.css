@@ -220,7 +220,10 @@ tr[data-agent]:hover td, tr.pick:hover td, tr.sel td { background: var(--raised)
 .last, .arow .time, .usd { color: var(--text-3); font-size: 12px; text-align: right; }
 /* Above the row's cover, so the lane's and the cost's tooltips can be read. */
 .arow[data-agent] .lanebox, .arow[data-agent] .usd { position: relative; z-index: 1; }
-.lanebox { min-width: 0; color: var(--text-3); font-size: 12px; }
+.lanebox { min-width: 0; color: var(--text-3); font-size: 12px; container-type: inline-size; }
+/* SVG labels are placed by percentage, so a lane too narrow for them drops them (the lanes keep their tooltips). */
+@container (max-width: 179px) { .lane .pause { display: none; } }
+@container (max-width: 119px) { .lane .begin { display: none; } }
 .lane { display: block; overflow: visible; }
 .lane text { fill: var(--text-3); }
 .lane .base { stroke: var(--border); }

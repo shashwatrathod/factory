@@ -118,21 +118,50 @@ function lane(a, tl, events) {
   return `<svg class="lane" width="100%" height="20" aria-hidden="true"><title>Only the last 300 events of a run have notches</title><line class="base" x1="0" x2="100%" y1="10" y2="10"/>${breaks}<rect class="bar ${kind}" x="${pc(x)}" y="4" width="${pc(width)}" height="12" rx="3"/>${notches}${silent}</svg>`;
 }
 
+const text = (x, anchor, label) => `<text x="${x}" y="14" text-anchor="${anchor}">${esc(label)}</text>`;
+
+// A character's share of the narrowest lane that labels its breaks (6px of 180; board.css hides them below that).
+const CHAR = (100 * 6) / 180;
+const GAP = 2;
+
+/**
+ * The breaks' labels in order, between `free` and `limit` (what the labels at both ends leave). One sits over its
+ * break, or beside it near an end. One that fits nowhere close is shortened to its length, else left out: the
+ * break's tooltip in each lane still has it.
+ */
+function pauses(breaks, free, limit) {
+  return breaks.map((b) => {
+    const mid = b.x + b.width / 2;
+    for (const label of [b.label, b.label.split(' ')[0]]) {
+      const width = label.length * CHAR;
+      let [anchor, x, left] = ['middle', mid, mid - width / 2];
+      if (mid > 80) {
+        x = Math.min(b.x, 88, limit);
+        [anchor, left] = ['end', x - width];
+      } else if (mid < 24) {
+        x = Math.max(b.x + b.width, 24, free);
+        [anchor, left] = ['start', x];
+      }
+      // In order, clear of its neighbours, and not so far from its break that it reads as another's.
+      const near = left - (b.x + b.width) <= 25 && b.x - (left + width) <= 25;
+      if (left >= free && left + width <= limit && near) {
+        free = left + width + GAP;
+        return `<g class="pause">${text(pc(x), anchor, label)}</g>`;
+      }
+    }
+    return '';
+  });
+}
+
 /** The lanes' time labels: where the scale starts and ends, and how long each break was. */
 function axis(tl) {
   if (!tl) return '';
-  const text = (x, anchor, label) => `<text x="${x}" y="14" text-anchor="${anchor}">${esc(label)}</text>`;
-  // A break's label sits over it, except near either end, where it moves clear of the label there.
-  const pause = (b) => {
-    const mid = b.x + b.width / 2;
-    if (mid > 80) return text(pc(Math.min(b.x, 88)), 'end', b.label);
-    if (mid < 24) return text(pc(Math.max(b.x + b.width, 24)), 'start', b.label);
-    return text(pc(mid), 'middle', b.label);
-  };
+  const begin = tl.live ? `${short(tl.end - tl.start)} ago` : clock(tl.start);
+  const end = tl.live ? 'now' : clock(tl.end);
   const scale = [
-    text('0', 'start', tl.live ? `${short(tl.end - tl.start)} ago` : clock(tl.start)),
-    ...tl.breaks.map(pause),
-    text('100%', 'end', tl.live ? 'now' : clock(tl.end)),
+    `<g class="begin">${text('0', 'start', begin)}</g>`,
+    ...pauses(tl.breaks, begin.length * CHAR + GAP, 100 - end.length * CHAR - GAP),
+    text('100%', 'end', end),
   ].join('');
   return `<li class="arow axis" aria-hidden="true"><span></span><span class="lanebox"><svg class="lane" width="100%" height="20">${scale}</svg></span><span class="last">Last action</span><span class="time">Time</span><span class="usd">Cost</span></li>`;
 }

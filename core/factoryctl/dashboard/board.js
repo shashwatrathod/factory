@@ -205,11 +205,18 @@ export function paint(board, ctx, regions, activeTag) {
   regions.head.innerHTML = renderHead(board);
   regions.banner.innerHTML = renderBanner(board);
   if (!shouldHoldRender(activeTag)) {
+    const k = keptIn(regions.needs, ctx.active, ctx.focused);
     regions.needs.innerHTML = renderNeeds(board, ctx);
-    refocus(regions.needs, ctx.focused);
+    refocus(regions.needs, k);
   }
   drawColumns(regions.cols, board, ctx);
 }
+
+/**
+ * The `data-k` to give back after `el` is redrawn: `k` only when the focused element `active` is inside it. The run
+ * panel's rows carry the same ones as the rows behind it.
+ */
+const keptIn = (el, active, k) => (!el.contains || el.contains(active) ? k : undefined);
 
 /** Gives the focus to the element with this `data-k`, when there is one. */
 function refocus(el, k) {
@@ -224,8 +231,9 @@ function refocus(el, k) {
  * focus, which the same control gets back.
  */
 function drawColumns(el, board, ctx) {
+  const k = keptIn(el, ctx.active, ctx.focused);
   el.innerHTML = ctx.agents ? renderAgents(board, { runs: ctx.agents, now: nowOf(board, ctx) }) : renderColumns(board, ctx);
-  refocus(el, ctx.focused);
+  refocus(el, k);
 }
 
 /**
@@ -481,6 +489,7 @@ function mountProject(apiBase, name) {
   let menu = '';
   /** Writes the menu only when it changed, so a refetch does not take the keyboard focus from its link. */
   const drawMenu = () => {
+    if (down) return; // made up on release
     const html = renderMenu({ project, cards: last?.cards, view: current });
     if (html === menu) return;
     const k = document.activeElement?.dataset?.k;
@@ -497,10 +506,12 @@ function mountProject(apiBase, name) {
   // The Agents view's run details; and the run and `data-k` of the control there that opened the panel.
   const details = new Map();
   let opener = [];
-  // A repaint of the Inbox list was held back while a comment was typed.
-  let owed = false;
-  const context = () => ({ apiBase, token, drafts, older, selected, agents: current === 'agents' ? details : null, focused: document.activeElement?.dataset?.k });
+  // A repaint was held back: the Inbox list's while a comment was typed, any while the pointer was down.
+  let [owed, down] = [false, false];
+  const context = () => ({ apiBase, token, drafts, older, selected, agents: current === 'agents' ? details : null, active: document.activeElement, focused: document.activeElement?.dataset?.k });
   const draw = (at) => {
+    // An answer must not replace what is being pressed: the click would be lost.
+    if (down) { owed = true; return; }
     const tag = document.activeElement?.tagName;
     owed = shouldHoldRender(tag);
     paint(last, { ...context(), now: at }, regions, tag);
@@ -563,7 +574,7 @@ function mountProject(apiBase, name) {
   const drawer = createDrawer({
     apiBase, el, drafts, now: () => Date.now() + offset, onClose: closed,
     api: makeApi(token, (url, init) => fetch(url, init)), keyOf: (run, gate) => draftKey(apiBase, run, gate),
-    hold: () => shouldHoldRender(document.activeElement?.tagName),
+    hold: () => down || shouldHoldRender(document.activeElement?.tagName),
   });
   // When the board was last asked for or received, and whether the stream is lost.
   let [fetched, lost] = [Date.now(), false];
@@ -582,7 +593,7 @@ function mountProject(apiBase, name) {
       if (morph(regions.cols, next.content)) return;
       if (down) return; // a redraw would replace the button under the pointer
     }
-    const k = document.activeElement?.dataset?.k;
+    const k = keptIn(regions.cols, document.activeElement, document.activeElement?.dataset?.k);
     regions.cols.innerHTML = html;
     refocus(regions.cols, k);
   };
@@ -676,17 +687,17 @@ function mountProject(apiBase, name) {
   };
   // Beside the Inbox list the panel is part of the page: there is nothing to close.
   const onEscape = (e) => { if (e.key === 'Escape' && !inline()) drawer.close(); };
-  // A repaint held back while a comment was typed is made up once the box loses the focus. A press that takes the
-  // focus must land first, or the redraw would replace the button under the pointer.
-  let down = false;
+  // What was held back is made up once the comment box loses the focus, or the pointer is released. A press must
+  // land first, or the redraw would replace the button under the pointer.
   const makeUp = () => {
     drawer.resume();
+    drawMenu();
     if (owed) redraw();
   };
   const press = () => { down = true; };
   const release = () => { down = false; setTimeout(makeUp, 0); };
   const blurred = () => setTimeout(() => { if (!down) makeUp(); }, 0);
-  const POINTER = [['pointerdown', press], ['pointerup', release], ['pointercancel', release]];
+  const POINTER = [['pointerdown', press], ['pointerup', release], ['pointercancel', release], ['contextmenu', release]];
   for (const [name, fn] of POINTER) window.addEventListener(name, fn);
   /** The window crossed the narrow width: the panel moves beside the list or over it. */
   const resize = () => {
