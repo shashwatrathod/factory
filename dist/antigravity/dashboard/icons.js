@@ -4,12 +4,12 @@
 const RING = '<circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5"/>';
 const line = (d, width = '1.4') => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round"/>`;
 
-/** A pie slice of the inner ring: how far along the pipeline the run is. */
-function wedge(frac, cls) {
+/** A pie slice of the inner ring: how far along the pipeline the run is. Filled while working, else an outline. */
+function wedge(frac, cls, paint = 'fill="currentColor"') {
   const f = Math.min(0.95, Math.max(0.1, Number(frac) || 0.5));
   const a = f * 2 * Math.PI;
   const [x, y] = [7 + 3.2 * Math.sin(a), 7 - 3.2 * Math.cos(a)].map((n) => n.toFixed(2));
-  return `<path class="${cls}" d="M7 7V3.8A3.2 3.2 0 ${f > 0.5 ? 1 : 0} 1 ${x} ${y}Z" fill="currentColor"/>`;
+  return `<path class="${cls}" d="M7 7V3.8A3.2 3.2 0 ${f > 0.5 ? 1 : 0} 1 ${x} ${y}Z" ${paint}/>`;
 }
 
 const SHAPES = {
@@ -19,7 +19,7 @@ const SHAPES = {
   rejected: () => `${RING}${line('M5 5l4 4M9 5l-4 4')}`,
   running: (frac) => `${RING}${wedge(frac, 'beat')}`,
   quiet: () => `<circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2.4"/>${line('M7 4.4v3M7 9.4v.1')}`,
-  idle: (frac) => `${RING}${wedge(frac, 'still')}`,
+  idle: (frac) => `${RING}${wedge(frac, 'still', 'fill="none" stroke="currentColor"')}`,
   done: () => '<circle class="disc" cx="7" cy="7" r="6.2"/><path class="tick" d="M4.4 7.2l1.8 1.8 3.5-3.8" fill="none" stroke-width="1.5"/>',
   ok: () => line('M3.6 7.3l2.3 2.3 4.6-5', '1.5'),
   wait: () => '<circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.9"/>',

@@ -31,7 +31,7 @@ const ICON_RUNS = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" s
 export function renderMenu({ all = false, project = null, cards = [] }) {
   if (all) return '';
   const open = cards.filter((c) => c.state !== 'done').length;
-  return `<a class="item on" aria-current="page" href="${esc(formatAddress({ project }))}">${ICON_RUNS}Runs${open ? `<span class="n">${open}</span>` : ''}</a>`;
+  return `<a class="item on" data-k="v-runs" aria-current="page" href="${esc(formatAddress({ project }))}">${ICON_RUNS}Runs${open ? `<span class="n">${open}</span>` : ''}</a>`;
 }
 
 export const errorText = (message) => (message === 'missing or wrong token' ? 'This link is out of date. Open the address printed by the dashboard command.' : message);

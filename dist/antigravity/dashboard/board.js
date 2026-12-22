@@ -430,7 +430,16 @@ function mountProject(apiBase, name) {
   regions.cols.className = 'board';
   regions.cols.innerHTML = '<p class="empty">Loading runs</p>';
   $('title').textContent = 'Runs';
-  $('menu').innerHTML = renderMenu({ project });
+  let menu = renderMenu({ project });
+  $('menu').innerHTML = menu;
+  /** Writes the menu only when it changed, so a refetch does not take the keyboard focus from its link. */
+  const drawMenu = (cards) => {
+    const html = renderMenu({ project, cards });
+    if (html === menu) return;
+    const focused = document.activeElement?.dataset?.k === 'v-runs';
+    $('menu').innerHTML = menu = html;
+    if (focused) $('menu').querySelector?.('a')?.focus();
+  };
   let [offset, ctl, last, older, selected, asked, asking] = [0, null, null, undefined, null, 0, false];
   const context = () => ({ apiBase, token, drafts, older, selected, focused: document.activeElement?.dataset?.k });
   const redraw = () => { if (last) drawColumns(regions.cols, last, { ...context(), now: Date.now() + offset }); };
@@ -452,6 +461,7 @@ function mountProject(apiBase, name) {
   };
   const openRun = (id) => {
     if (id === selected) return;
+    econ.close(); // it lies over the panel
     drawer.open(id);
     setRun(id);
   };
@@ -471,7 +481,7 @@ function mountProject(apiBase, name) {
       econ.refresh();
       last = board;
       paint(board, { ...context(), now: ms(board.server_now) }, regions, document.activeElement?.tagName);
-      $('menu').innerHTML = renderMenu({ project, cards: board.cards });
+      drawMenu(board.cards);
       document.title = tabTitle(board.repo, (board.cards || []).filter((c) => c.needs).length);
       // Another run left the board since the older runs were listed: it is missing from that list.
       if (older?.state === 'loaded' && board.hidden_done > asked) showOlder(true);
@@ -495,7 +505,9 @@ function mountProject(apiBase, name) {
   const openCard = (e) => {
     if (e.target.closest?.('[data-older]')) { showOlder(false); return; }
     const card = e.target.closest?.('article.card[data-run]');
-    if (card) openRun(card.dataset.run);
+    if (!card) return;
+    econ.close(); // also when the run is already open behind it
+    openRun(card.dataset.run);
   };
   // The Runs item closes whatever lies over the board; its link changes the address.
   const toRuns = () => { econ.close(); drawer.close(); };

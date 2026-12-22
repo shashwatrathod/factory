@@ -119,6 +119,47 @@ test('ui B-09 sidebar follows the page', async (t) => {
   assert.equal(p.els.live.textContent, 'Disconnected, retrying');
 });
 
+test('ui B-09 the Runs link keeps focus across refetches', async (t) => {
+  let cards = [card()];
+  const p = await page(t, 'menu-focus', () => json(board({ cards })));
+  const menu = p.els.menu;
+  let [writes, focused, html] = [0, 0, menu.innerHTML];
+  Object.defineProperty(menu, 'innerHTML', { get: () => html, set: (v) => { writes++; html = v; } });
+  const link = { dataset: { k: 'v-runs' }, focus: () => { focused++; } };
+  menu.querySelector = () => link;
+  p.doc.activeElement = link;
+  assert.match(html, /<a [^>]*data-k="v-runs"/);
+  await p.live();
+  assert.deepEqual([writes, focused], [0, 0], 'unchanged, so not written');
+  cards = [card(), card({ id: 'r2' })];
+  await p.live();
+  assert.deepEqual([writes, focused], [1, 1], 'a new count is written and focus returns');
+  p.doc.activeElement = null;
+  cards = [card()];
+  await p.live();
+  assert.deepEqual([writes, focused], [2, 1], 'focus is not taken');
+});
+
+test('ui B-09 opening a run closes Costs, which would cover it', async (t) => {
+  const p = await page(t, 'costs-cover', (url) => {
+    if (url === '/api/board') return json(board({ cards: [card(), card({ id: 'r2' })] }));
+    if (url === '/api/economics') return json({ runs: [] });
+    return json(detail());
+  });
+  const openCosts = async () => { for (const fn of p.els['econ-open'].on.click) fn({ target: {} }); await flush(); assert.equal(p.els.economics.hidden, false); };
+  await openCosts();
+  await p.click(p.els.cols, 'article.card[data-run]', { run: 'r1' });
+  assert.equal(p.els.economics.hidden, true);
+  await openCosts();
+  await p.go(p.loc.hash); // the project list refresh follows the address again
+  assert.equal(p.els.economics.hidden, false, 'Costs stays while the run does not change');
+  await p.click(p.els.cols, 'article.card[data-run]', { run: 'r1' });
+  assert.equal(p.els.economics.hidden, true, 'the already open run is shown too');
+  await openCosts();
+  await p.go('#v=runs&run=r2'); // Forward
+  assert.equal(p.els.economics.hidden, true);
+});
+
 test('ui B-10 tokens and contrast', () => {
   const css = file('board.css');
   const root = /:root\s*\{([^}]*)\}/.exec(css)[1];
@@ -254,7 +295,8 @@ test('ui B-13 card content and live line', () => {
   assert.ok(!done.includes('Merged') && !done.includes('class="msg'), 'no live line, no summary');
   shapes.add(/<svg class="g [^]*?<\/title>([^]*?)<\/svg>/.exec(done)?.[1] ?? '');
   assert.ok(done.includes('aria-label="Done"'));
-  assert.equal(shapes.size, 7, 'seven distinct shapes');
+  // Class names only choose the colour; the drawing itself must differ.
+  assert.equal(new Set([...shapes].map((s) => s.replace(/ class="[^"]*"/g, ''))).size, 7, 'seven distinct shapes');
 
   assert.ok(renderColumns(board({ cards: [card()] }), { selected: 'r1' }).includes('class="card active sel"'));
   const css = file('board.css');
