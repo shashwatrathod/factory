@@ -38,7 +38,10 @@ new URL. The page is dark only.
 
 The sidebar has three views for a project. The address names the view and the open run (`#v=agents&run=<id>`).
 
-- **Runs** (the start page): one card per run, in pipeline-stage columns.
+- **Runs** (the start page): one card per run, in pipeline-stage columns. A card shows its state and active time, the
+  title, one line of detail (why it stopped, else the latest summary), then issue, slice and round (else the start date),
+  the gate, verifier and critic checks once one has a result, and the cost. `+` after a cost means at least that much,
+  `$–` an unknown cost, and `old` a cost whose refresh failed. Done cards leave out the detail line and the checks.
 - **Inbox**: what needs you (approvals, questions, stopped runs, pull requests to review), with the run beside the
   list. A run waiting with nothing to approve says to answer the questions or resume in Claude Code.
 - **Agents**: one time lane per agent for up to 6 running runs, quiet runs first. While a run is running it asks the

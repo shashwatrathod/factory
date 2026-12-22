@@ -46,12 +46,18 @@ function costHtml(cost, refresh) {
   if (cost.error) return `<span class="mark bad">cost unavailable: ${esc(cost.error)}</span>`;
   // null means unknown (no transcripts, or only unpriced models); a real 0 is still $0.0000.
   const known = typeof cost.usd === 'number' && Number.isFinite(cost.usd);
-  const tip = `${known ? `$${cost.usd.toFixed(4)}` : 'no price known'} · estimate${cost.as_of ? ` · prices as of ${cost.as_of}` : ''}`;
-  // A cost under half a cent must not read as zero.
-  const short = () => (cost.usd > 0 && cost.usd < 0.005 ? '<$0.01' : `~$${cost.usd.toFixed(2)}`);
-  const out = [`<span class="cost" title="${esc(tip)}">${known ? esc(short()) : 'cost unknown'}</span>`];
-  if (cost.coverage !== 'full') out.push('<span class="mark">partial</span>');
-  if (refresh && ['timeout', 'failed'].includes(refresh.state)) out.push(`<span class="mark stale" title="${esc(refresh.error)}">may be out of date</span>`);
+  const partial = known && cost.coverage !== 'full';
+  // A cost under half a cent must not read as zero. A plus means at least: some usage was not recorded.
+  const short = known ? `${cost.usd > 0 && cost.usd < 0.005 ? '<$0.01' : `~$${cost.usd.toFixed(2)}`}${partial ? '+' : ''}` : '$–';
+  const said = known ? `${short.replace(/^~|\+$/g, '')}${partial ? ' or more' : ''}` : 'cost unknown';
+  const tip = known
+    ? `$${cost.usd.toFixed(4)} · estimate${cost.as_of ? ` · prices as of ${cost.as_of}` : ''}${partial ? ' · partial: some usage was not recorded' : ''}`
+    : 'cost unknown';
+  const out = [`<span class="cost" role="img" aria-label="${esc(known ? `about ${said}` : said)}" title="${esc(tip)}">${esc(short)}</span>`];
+  if (refresh && ['timeout', 'failed'].includes(refresh.state)) {
+    const why = ['may be out of date', refresh.error].filter(Boolean).join(' · ');
+    out.push(`<span class="mark stale" role="img" aria-label="possibly out of date" title="${esc(why)}">old</span>`);
+  }
   return out.join(' ');
 }
 
@@ -69,44 +75,71 @@ function timeHtml(c, now) {
   return `<span class="time" data-since="${esc(c.started)}">${duration(now - ms(c.started))}</span>`;
 }
 
-/** The checks of the card's current round (the last entry for its slice), each told apart by shape. */
+/**
+ * The checks of the card's current round (the last entry for its slice), as icons told apart by shape; a rejected
+ * one also shows its name. Nothing until one passed or was rejected.
+ */
 function checksHtml(c) {
   const rounds = (c.chips || []).filter((x) => x.slice === c.slice);
   const current = rounds.at(-1) || (c.chips || []).at(-1);
-  if (!current) return '';
-  return CHIPS.map(([key, label]) => {
+  if (!CHIPS.some(([key]) => ['PASS', 'REJECT'].includes(current?.[key]?.result))) return '';
+  const icons = CHIPS.map(([key, label]) => {
     const r = current[key]?.result || 'pending';
     const name = esc(`${key} ${r}`);
-    return `<span class="chk ${esc(r)}" role="img" aria-label="${name}" title="${name}">${glyph(CHECK_GLYPHS[r] || 'wait')}${label}</span>`;
+    return `<span class="chk ${esc(r)}" role="img" aria-label="${name}" title="${name}">${glyph(CHECK_GLYPHS[r] || 'wait')}${r === 'REJECT' ? label : ''}</span>`;
   }).join('');
+  return `<span class="checks">${icons}</span>`;
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function startedOn(t) {
+  const d = new Date(t || NaN);
+  return Number.isNaN(d.getTime()) ? '' : `Started ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+/** The server cuts a title at 60 characters, sometimes inside a word: that word, or part of one, is dropped. */
+const wholeWords = (title) => String(title ?? '').replace(/[\s,;:]+[^\s,;:]*…$/, '…');
 
 const titleButton = (id, html) => `<button type="button" class="hit title" data-k="r-${esc(id)}">${html}</button>`;
 
+/** A card's state row: its glyph and what is happening or what the operator must do. */
+function stateHtml(c, frac) {
+  let [kind, name, text] = cardState(c);
+  let tip = '';
+  if (c.state === 'done') text = 'Done';
+  // The reason has the detail row to itself.
+  else if (kind === 'blocked') text = 'Stopped';
+  else if (c.state === 'waiting' && !c.live?.text && !c.needs?.gate) [text, tip] = ['Answer or resume', text];
+  return `<span class="line live ${kind}"${tip ? ` title="${esc(tip)}"` : ''}>${glyph(kind, name, frac)}<span class="msg">${esc(text)}</span></span>`;
+}
+
+/** The one line under the title: why the run stopped, else its latest summary. */
+function detailHtml(c) {
+  const reason = ['blocked', 'failed'].includes(c.state) ? c.needs?.reason : null;
+  const { text, from } = c.status_line || {};
+  const line = reason || text || 'Nothing reported yet';
+  const tip = !reason && text && from ? `${text} · from ${from}` : line;
+  return `<p class="sum" title="${esc(tip)}">${esc(line)}</p>`;
+}
+
 /**
- * One card. The title is its only button, and covers it. `frac` is the run's place in the pipeline (0 to 1),
- * `selected` marks the card whose run is open.
+ * One card: state, title, one line of detail (none when done) and a footer. The title is its only button, and covers
+ * it. `frac` is the run's place in the pipeline (0 to 1), `selected` marks the card whose run is open.
  */
 export function renderCard(c, now, { selected = false, frac } = {}) {
-  const tags = [
-    c.issue ? `<span>#${esc(c.issue)}</span>` : '',
-    c.slices > 1 ? `<span class="tag">slice ${esc(c.slice)}/${esc(c.slices)}</span>` : '',
-    c.round > 1 ? `<span class="tag">round ${esc(c.round)}</span>` : '',
-    c.revision ? `<span class="tag">revision ${esc(c.revision)}</span>` : '',
-  ].join('');
   const done = c.state === 'done';
-  let live = '';
-  let summary = '';
-  if (!done) {
-    const [kind, name, text] = cardState(c);
-    live = `<div class="line live ${kind}">${glyph(kind, name, frac)}<span class="msg">${esc(text)}</span></div>`;
-    if (c.status_line?.text) summary = `<p class="sum" title="${esc(c.status_line.from)}">${esc(c.status_line.text)}</p>`;
-  }
+  const ids = done ? '' : [
+    c.issue ? `#${c.issue}` : '',
+    c.slices > 1 ? `slice ${c.slice}/${c.slices}` : '',
+    c.round > 1 ? `round ${c.round}` : '',
+    c.revision ? `revision ${c.revision}` : '',
+  ].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join(' · ');
   return `<article class="card ${esc(c.state)}${selected ? ' sel' : ''}" data-run="${esc(c.id)}">
-<div class="line">${done ? glyph('done', 'Done') : ''}${tags}<span class="r">${timeHtml(c, now)}</span></div>
-${titleButton(c.id, esc(c.title))}
-${live}${summary}
-<div class="line meta">${done ? '' : checksHtml(c)}<span class="r">${costHtml(c.cost, c.cost_refresh)}</span></div></article>`;
+<div class="line">${stateHtml(c, frac)}<span class="r">${timeHtml(c, now)}</span></div>
+${titleButton(c.id, esc(wholeWords(c.title)))}
+${done ? '' : detailHtml(c)}
+<div class="line foot"><span class="ids">${ids || esc(startedOn(c.started))}</span>${done ? '' : checksHtml(c)}<span class="r">${costHtml(c.cost, c.cost_refresh)}</span></div></article>`;
 }
 
 /**

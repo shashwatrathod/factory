@@ -97,12 +97,14 @@ textarea { display: block; width: 100%; padding: 6px 8px; background: var(--surf
 .col[data-rail] h3 { writing-mode: vertical-rl; padding: 8px 0; white-space: nowrap; }
 .col[data-rail] small { display: none; }
 .col.dimmed[data-rail] h3 { text-decoration: line-through; }
-.card { position: relative; flex: none; display: grid; gap: 8px; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; box-shadow: rgba(0, 0, 0, .03) 0 1.2px 0 0; cursor: pointer; overflow-wrap: anywhere; transition: background .1s var(--ease), border-color .1s var(--ease); }
+.card { position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 10px 12px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; box-shadow: rgba(0, 0, 0, .03) 0 1.2px 0 0; cursor: pointer; overflow-wrap: anywhere; transition: background .1s var(--ease), border-color .1s var(--ease); }
 .card:hover { background: var(--hover); border-color: var(--border-2); }
 .card.sel { border-color: var(--accent); }
 .card .hit { padding: 0; background: none; border: 0; text-align: left; font-weight: 510; line-height: 1.4; }
 .hit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .card .hit::after { border-radius: 8px; }
+.card:not(.older-run) .title { margin: 6px 0 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card.done .title { color: var(--text-2); font-weight: 400; }
 .irow .hit::after { border-radius: 6px; }
 .hit:focus-visible { outline: none; }
 .hit:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
@@ -111,13 +113,18 @@ textarea { display: block; width: 100%; padding: 6px 8px; background: var(--surf
 .line .r { margin-left: auto; }
 .live { color: var(--text); }
 .live.quiet { color: var(--text-2); }
+.live.done { color: var(--text-3); }
 .live.idle { color: var(--text-3); }
 .live .msg { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .live .msg::first-letter { text-transform: uppercase; }
 .card.waiting .live, .card.pr .live { color: var(--accent-text); }
 .card.blocked .live, .card.failed .live { color: var(--bad); }
-.sum { margin: 0; color: var(--text-3); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.card .meta { flex-wrap: wrap; gap: 10px; font-size: 12px; }
+.sum { margin: 0; min-width: 0; color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .time { white-space: nowrap; }
+.card .foot { flex-wrap: wrap; gap: 2px 12px; margin-top: 10px; font-size: 12px; }
+.ids { min-width: 0; }
+.checks { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; }
+.foot .checks + .r { margin-left: 0; }
 .chk { position: relative; display: inline-flex; gap: 4px; align-items: center; }
 .chk.REJECT { color: var(--bad); }
 .tag, .mark { font-size: 12px; color: var(--text-2); }
@@ -125,7 +132,7 @@ textarea { display: block; width: 100%; padding: 6px 8px; background: var(--surf
 .time, .cost { color: var(--text-3); font-size: 12px; }
 .cost { position: relative; }
 /* Above the title's cover, so their tooltips can be read. */
-.card .chk, .card .cost, .card .time, .card .sum { position: relative; z-index: 1; }
+.card .chk, .card .cost, .card .stale, .card .time, .card .sum, .card .live[title] { position: relative; z-index: 1; }
 .older { margin: 4px 8px; color: var(--text-3); font-size: 12px; }
 .older-run { gap: 2px; padding: 6px 12px; }
 
@@ -253,6 +260,8 @@ tr[data-agent]:hover td, tr.pick:hover td, tr.sel td { background: var(--raised)
   button, select, summary, textarea, .item, .nav-tab, .older-run, .ov-list li { min-height: 44px; }
   button { min-width: 44px; }
   .card .hit, .irow .hit, .runh .hit, .arow .hit { min-width: 0; }
+  /* Two lines are 44px, so the taller button never shows part of a third. */
+  .card:not(.older-run) .title { line-height: 22px; }
   .irow, .arow[data-agent] { min-height: 44px; }
   .irow a, .decide a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   /* A table row ignores min-height; height is its minimum. */

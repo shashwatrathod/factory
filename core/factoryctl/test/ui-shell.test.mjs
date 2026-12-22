@@ -324,15 +324,15 @@ test('ui B-13 card content and live line', () => {
   assert.match(out, /<button type="button" class="hit title" data-k="r-r1">Fix it<\/button>/);
   assert.equal(count(out, /<button/g), 1, 'one tab stop');
   assert.ok(!out.includes('tabindex'));
-  assert.match(out, /<p class="sum" title="verify\.json">Round 1 was rejected<\/p>/);
+  assert.match(out, /<p class="sum" title="Round 1 was rejected · from verify\.json">Round 1 was rejected<\/p>/);
   assert.ok(!out.includes('>implement<'), 'no stage, branch or model chip on a card');
-  assert.match(file('board.css'), /\.sum\s*\{[^}]*-webkit-line-clamp:\s*2/);
+  assert.match(file('board.css'), /\.sum\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
   assert.match(file('board.css'), /\.hit::after\s*\{[^}]*inset:\s*0/);
 
   const states = [
     [card({ state: 'waiting', needs: { kind: 'gate', gate: 'spec' } }), 'Needs you', 'Approve the spec'],
     [card({ state: 'pr', needs: { kind: 'pr' } }), 'Needs your review', 'Review the pull request'],
-    [card({ state: 'blocked', needs: { kind: 'blocked', reason: 'red <x>' } }), 'Stopped', 'Stopped: red &lt;x&gt;'],
+    [card({ state: 'blocked', needs: { kind: 'blocked', reason: 'red <x>' } }), 'Stopped', 'Stopped'],
     [card({ state: 'failed', needs: { kind: 'blocked', reason: null } }), 'Stopped', 'Stopped'],
     [card({ live: { text: 'implementer running', running: 1, stale: 0 } }), 'Running', 'implementer running'],
     [card({ live: { text: 'verifier: no signal for 14 min', running: 0, stale: 1 } }), 'No signal', 'verifier: no signal for 14 min'],
@@ -346,7 +346,9 @@ test('ui B-13 card content and live line', () => {
     shapes.add(/<svg class="g [^]*?<\/title>([^]*?)<\/svg>/.exec(one)[1]);
   }
   const done = html(card({ state: 'done', status: 'done', column: 'done', status_line: { text: 'Merged', from: 'pr-body.md' }, live: { text: 'x' } }));
-  assert.ok(!done.includes('Merged') && !done.includes('class="msg'), 'no live line, no summary');
+  assert.match(done, /<span class="msg">Done<\/span>/);
+  assert.ok(!done.includes('Merged') && !done.includes('class="sum"'), 'says Done, no summary');
+  assert.match(html(states[2][0]), /<p class="sum" title="red &lt;x&gt;">red &lt;x&gt;<\/p>/, 'the reason is in the detail row');
   shapes.add(/<svg class="g [^]*?<\/title>([^]*?)<\/svg>/.exec(done)?.[1] ?? '');
   assert.ok(done.includes('aria-label="Done"'));
   // Class names only choose the colour; the drawing itself must differ.
@@ -366,10 +368,42 @@ test('ui B-14 checks and cost', () => {
   const shapes = out.match(/<svg class="g g-(ok|rejected|wait)"[^]*?<\/svg>/g).map((s) => s.replace(/^<svg[^>]*>/, ''));
   assert.equal(new Set(shapes).size, 3);
   assert.ok(html(card({ chips: [{ ...chips[0], critic: { result: 'skipped' } }] })).includes('g-skip'));
-  assert.match(out, /title="\$0\.1234 · estimate · prices as of 2026-11-03">~\$0\.12<\/span>/);
-  assert.ok(out.includes('partial') && out.includes('may be out of date'));
+  assert.match(out, /title="\$0\.1234 · estimate · prices as of 2026-11-03 · partial: some usage was not recorded">~\$0\.12\+<\/span>/);
+  assert.ok(out.includes('partial') && out.includes('may be out of date') && />old<\/span>/.test(out));
   const unknown = html(card({ cost: { usd: null, coverage: 'none' } }));
-  assert.ok(unknown.includes('>cost unknown<') && !unknown.includes('$0'));
+  assert.ok(unknown.includes('aria-label="cost unknown" title="cost unknown">$–<') && !unknown.includes('$0'));
+});
+
+test('ui B-13 tidier card rows', () => {
+  const at = '2026-12-15T12:00:00.000Z';
+  const bare = html(card({ started: at, title: 'Redesign the dashboard around a live kanban board where the…' }));
+  assert.match(bare, />Redesign the dashboard around a live kanban board where…<\/button>/, 'no half word');
+  assert.match(html(card({ title: `${'x'.repeat(59)}…` })), />x{59}…<\/button>/, 'one long word is kept');
+  assert.ok(bare.indexOf('class="line live') < bare.indexOf('class="hit title"'), 'state first');
+  assert.match(bare, /<p class="sum" title="Nothing reported yet">Nothing reported yet<\/p>/);
+  assert.match(bare, /<span class="ids">Started 15 Dec<\/span>/);
+
+  const ids = html(card({ issue: 41, slices: 2, slice: 1, round: 2 }));
+  assert.match(ids, /<span class="ids"><span>#41<\/span> · <span>slice 1\/2<\/span> · <span>round 2<\/span><\/span>/);
+
+  const done = html(card({ state: 'done', status: 'done', column: 'done', started: at, issue: 9, slices: 7, slice: 7 }));
+  assert.match(done, /<span class="ids">Started 15 Dec<\/span>/);
+  assert.ok(!done.includes('slice') && !done.includes('#9'));
+
+  const ask = html(card({ state: 'waiting', status: 'awaiting_human' }));
+  assert.match(ask, /title="Answer the questions or resume in Claude Code"/);
+  assert.match(ask, /<span class="msg">Answer or resume<\/span>/);
+
+  const chips = [{ slice: 1, round: 1, gate: { result: 'PASS' }, verifier: { result: 'REJECT' }, critic: { result: 'skipped' } }];
+  const checks = html(card({ chips }));
+  assert.match(checks, /aria-label="gate PASS" title="gate PASS"><svg [^]*?<\/svg><\/span>/, 'a passed check is an icon only');
+  assert.match(checks, /aria-label="verifier REJECT" title="verifier REJECT"><svg [^]*?<\/svg>Verifier<\/span>/);
+  const skipped = [{ slice: 1, round: 1, gate: { result: 'pending' }, verifier: { result: 'pending' }, critic: { result: 'skipped' } }];
+  assert.ok(!html(card({ chips: skipped })).includes('class="chk'), 'a skipped stage is not a result');
+
+  const css = file('board.css');
+  assert.match(css, /\.card:not\(\.older-run\) \.title\s*\{[^}]*-webkit-line-clamp:\s*2/);
+  assert.match(css, /\.card\.done \.title\s*\{[^}]*var\(--text-2\)/);
 });
 
 test('ui B-15 address and title', async (t) => {
