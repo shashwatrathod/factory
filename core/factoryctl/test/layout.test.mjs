@@ -387,6 +387,70 @@ test('B-17 new policy files are protected', (t) => {
   }
 });
 
+test('B-17 copying into a policy folder is protected', (t) => {
+  const root = repo(t);
+  init.write(root, {});
+  const owned = 'the charter and factory config are human-owned';
+  for (const command of [
+    'cp /tmp/CHARTER.md .factory/', 'cp /tmp/CHARTER.md .factory', 'cp /tmp/factory.yaml ./.factory/.', 'cp a.txt /tmp/factory.yaml .factory/',
+    'cp docs/factory/CHARTER.md .factory/', 'mv /tmp/CHARTER.md .factory/', 'mv /tmp/factory.yaml .factory', 'git mv docs/factory/CHARTER.md .factory/',
+    'cp -t .factory /tmp/CHARTER.md', 'mv -t .factory/ a /tmp/.gitignore', 'cp --target-directory=.factory /tmp/CHARTER.md', 'cp -t.factory /tmp/CHARTER.md',
+    'install -m 644 /tmp/CHARTER.md .factory/', 'ln -sf /tmp/factory.yaml .factory/', 'rsync -a /tmp/CHARTER.md .factory/', 'rsync -a /tmp/policy/ .factory/',
+    'cp /tmp/policy/* .factory/', 'cp -R /tmp/policy/. .factory', 'cp /tmp/CHARTER.md docs/factory/', 'cp -r /tmp/x/.factory .',
+    `cp /tmp/CHARTER.md ${root}/.factory/`, 'cp /tmp/CHARTER.md .factory/worktrees/r1/.factory/', 'cp /tmp/CHARTER.md .factory/ 2>/dev/null',
+    'cp /tmp/CHARTER.md .factory/ > /tmp/log', 'find /tmp/p -type f | xargs cp -t .factory',
+  ]) assert.equal(guardCommand(command, { cwd: root }), owned, command);
+  assert.equal(guardCommand('cp /tmp/run.json .factory/runs/r1/', { cwd: root }), 'run state is changed only through factoryctl');
+  for (const command of [
+    'mv notes.md .factory/', 'cp notes.md .factory', 'cp .factory/CHARTER.md /tmp/', 'cp -t /tmp .factory/factory.yaml', 'cp -r .factory /tmp/backup/',
+    'rsync -a .factory/ /tmp/backup/', 'cp /tmp/*.txt .factory/', 'cp -r /tmp/sandbox/ .factory/sandbox/', 'install -m 644 a.txt .factory/sandbox/', 'npm install yaml',
+  ]) assert.equal(guardCommand(command, { cwd: root }), null, command);
+});
+
+test('B-12 an interrupted init-mode team is finished by running it again', (t) => {
+  const lib = new URL('../lib/init.mjs', import.meta.url).href;
+  // Stops the process right after its n-th file write, as a crash would.
+  const script = `import fs from 'node:fs';
+    const rename = fs.renameSync; let left = Number(process.argv[2]);
+    fs.renameSync = (a, b) => { rename(a, b); if (!--left) process.exit(9); };
+    (await import(${JSON.stringify(lib)})).initTeam(process.argv[1]);`;
+  let crashes = 0;
+  for (let n = 1; ; n++) {
+    const root = repo(t);
+    init.write(root, {});
+    const res = spawnSync(process.execPath, ['--input-type=module', '-e', script, root, String(n)], { encoding: 'utf8' });
+    if (res.status === 0) break;
+    assert.equal(res.status, 9, res.stderr);
+    crashes++;
+    init.initTeam(root);
+    for (const rel of ['AGENTS.md', 'CLAUDE.md']) assert.ok(has(root, rel), `${rel} after write ${n}`);
+    assert.deepEqual(denies(root, '.claude/settings.json'), DENY);
+    assert.ok(init.initTeam(root).notes.includes('already in team mode'), `write ${n}`);
+  }
+  assert.ok(crashes >= 4);
+
+  // A rule that hides the config still restores the private setup after a crash.
+  const hidden = repo(t);
+  init.write(hidden, {});
+  spawnSync(process.execPath, ['--input-type=module', '-e', script, hidden, '1'], { encoding: 'utf8' });
+  write(hidden, '.gitignore', '.factory/\n');
+  assert.throws(() => init.initTeam(hidden), /still ignored by \.gitignore:1/);
+  assert.equal(read(hidden, '.factory/.gitignore'), '*\n');
+  assert.equal(has(hidden, 'AGENTS.md'), false);
+});
+
+test('B-09 run new --unattended is refused in a private setup', (t) => {
+  const own = repo(t);
+  init.write(own, {});
+  const res = cli(t, own, 'run', 'new', '--task', 'x', '--unattended');
+  assert.deepEqual([res.code, res.err.trim()], [2, 'unattended runs need team mode: CI and cron cannot see private files']);
+  assert.deepEqual(runs.listRuns(own), []);
+  assert.equal(cli(t, own, 'run', 'new', '--task', 'x').code, 0);
+  const team = repo(t);
+  init.write(team, { mode: 'team' });
+  assert.equal(cli(t, team, 'run', 'new', '--task', 'x', '--unattended').code, 0);
+});
+
 test('B-18 deleting the factory is denied', (t) => {
   const root = repo(t);
   const folder = 'deleting .factory would remove the factory policy and run data; only a human may do that';

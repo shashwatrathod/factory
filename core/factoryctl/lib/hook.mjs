@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { git, repoRoot } from './util.mjs';
+import { git, globToRegExp, repoRoot } from './util.mjs';
 import { loadConfig } from './config.mjs';
 import { addEvent, currentId, loadRun } from './run.mjs';
 import { noteSpawn, resolveRun, spawnRun } from './attribution.mjs';
@@ -12,14 +12,60 @@ const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|v
 // `2>&1` and `>/dev/null` change no file.
 const HARMLESS_REDIRECT = /(?:\d|&)?>>?\s*(?:&\d|\/dev\/null)/g;
 
+const COPIER = /(^|\/)(cp|mv|install|ln|rsync)$/;
+const POLICY_NAMES = ['CHARTER.md', 'factory.yaml', '.gitignore', 'current'];
+// A folder that holds policy, here or in a worktree.
+const POLICY_FOLDER = /^(\.factory\/worktrees\/[^/]+\/)?(\.factory|docs(\/factory)?)$/;
+
+/**
+ * The paths a copy, move or link would write: the destination and, in case it is a folder, the destination joined
+ * with each source's name. A source whose names cannot be known (a glob, a folder's contents) stands for every
+ * policy name it could be.
+ */
+function copyTargets(segment, cwd) {
+  const words = segment.replace(/\d?>>?\s*\S+|<\s*\S+/g, ' ').split(/\s+/)
+    .map((w) => w.replace(/["']/g, '').replace(/^\{\}$/, '*').replace(/^[\\({`$]+|[)}`&]+$/g, '')).filter(Boolean);
+  const at = words.findIndex((w) => COPIER.test(w));
+  if (at < 0) return [];
+  const verb = words[at].match(COPIER)[2];
+  const sources = [];
+  let target;
+  for (let i = at + 1; i < words.length; i++) {
+    // `-t` names the destination folder, except for rsync, where it keeps times.
+    const flag = verb !== 'rsync' && words[i].match(/^(?:--target-directory(?:=|$)|-[a-zA-Z]*?t)(.*)$/);
+    if (flag) target = flag[1] || words[++i];
+    else if (!words[i].startsWith('-')) sources.push(words[i]);
+  }
+  if (target === undefined) {
+    if (sources.length < 2) return [];
+    target = sources.pop();
+  }
+  const inside = cwd && path.isAbsolute(target) ? path.relative(cwd, target) : null;
+  const dest = path.posix.normalize(inside === null || inside.startsWith('..') ? target : inside || '.').replace(/(.)\/+$/, '$1');
+  const out = [dest];
+  for (const source of sources.length ? sources : ['*']) {
+    const name = /\/\.$/.test(source) ? '.' : path.posix.basename(source);
+    const glob = /[*?[]/.test(name);
+    if (glob || name === '.' || ((verb === 'cp' || verb === 'rsync') && source.endsWith('/'))) {
+      const pattern = glob ? globToRegExp(name.replace(/\[[^\]]*\]/g, '?')) : null;
+      out.push(...POLICY_NAMES.filter((n) => !pattern || pattern.test(n)).map((n) => path.posix.join(dest, n)));
+      continue;
+    }
+    const joined = path.posix.join(dest, name);
+    out.push(joined);
+    // Copying a whole policy folder replaces what is in it.
+    if (POLICY_FOLDER.test(joined)) out.push(...[...POLICY_NAMES, 'factory/CHARTER.md'].map((n) => path.posix.join(joined, n)));
+  }
+  return out;
+}
+
 /** Whether a shell segment writes to a path matching `test`. Reading or copying from it is fine. */
-function writesTo(segment, test) {
+function writesTo(segment, test, cwd) {
   const s = segment.replace(HARMLESS_REDIRECT, ' ');
   const redirected = [...s.matchAll(/>>?\s*["']?([^\s"'<>;&|()]+)/g)].map((m) => m[1]);
-  if (redirected.some(test)) return true;
+  if (redirected.some(test) || copyTargets(s, cwd).some(test)) return true;
   const words = s.split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, '')).filter(Boolean);
   if (/\b(tee|mv|rm|truncate|dd|writeFile\w*)\b/.test(s) || /\bsed\b.*\s(-i|--in-place)/.test(s)) return words.some(test);
-  if (/\bcp\b/.test(s)) return test(words.filter((w) => !w.startsWith('-') && !w.includes('>')).pop() || '');
   return false;
 }
 
@@ -32,10 +78,13 @@ function removesFactory(segment) {
     .map((w) => w.replace(/["']/g, '').replace(/^[\\({`$]+|[)}`&]+$/g, '').replace(/\/+$/, '')).filter(Boolean);
   const at = words.findIndex((w) => /(^|\/)(rm|mv)$/.test(w));
   if (at < 0) return false;
-  const args = words.slice(at + 1).filter((w) => !w.startsWith('-'));
-  // The last word of a plain `mv` is where things go to, not what goes away.
-  const keepLast = words[at].endsWith('mv') && !words.some((w) => /^(-t|--target-directory)/.test(w));
-  return (keepLast ? args.slice(0, -1) : args).some((w) => WHOLE_FACTORY.test(w));
+  const rest = words.slice(at + 1);
+  const moves = words[at].endsWith('mv');
+  // Where `mv` moves things to is not what goes away: the value of `-t`, else the last word.
+  const into = moves ? rest.findIndex((w) => /^(-[a-zA-Z]*t|--target-directory)$/.test(w)) : -1;
+  const named = moves && rest.some((w) => /^(-[a-zA-Z]*t|--target-directory)/.test(w));
+  const args = rest.filter((w, i) => !w.startsWith('-') && !(into >= 0 && i === into + 1));
+  return (moves && !named ? args.slice(0, -1) : args).some((w) => WHOLE_FACTORY.test(w));
 }
 
 /** `git clean -x` or `-X` deletes ignored files, which is what private factory files are. */
@@ -76,8 +125,8 @@ export function guardCommand(command, { cwd } = {}) {
       return 'merging into the default branch is not allowed';
     if (removesFactory(seg)) return 'deleting .factory would remove the factory policy and run data; only a human may do that';
     if (cleansIgnored(seg)) return 'git clean with -x or -X would delete ignored factory files; only a human may do that';
-    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)))) return 'the charter and factory config are human-owned';
-    if (writesTo(seg, (w) => STATE_FILES.test(w))) return 'run state is changed only through factoryctl';
+    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)), cwd)) return 'the charter and factory config are human-owned';
+    if (writesTo(seg, (w) => STATE_FILES.test(w), cwd)) return 'run state is changed only through factoryctl';
   }
   return null;
 }

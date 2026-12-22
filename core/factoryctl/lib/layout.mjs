@@ -57,11 +57,14 @@ export const configPaths = (root) => ({
   protected: [charterRel(root), CONFIG, IGNORE, '.factory/current'],
 });
 
+export const UNATTENDED_NEEDS_TEAM = 'unattended runs need team mode: CI and cron cannot see private files';
+
 /** A run started without its policy would silently use the defaults. */
-export function requirePolicy(root) {
+export function requirePolicy(root, { unattended = false } = {}) {
   for (const [what, file] of [['config', path.join(root, CONFIG)], ['charter', path.join(root, charterRel(root))]]) {
     if (!fs.existsSync(file)) throw new FactoryError(`no factory ${what} at ${file}; run init first`, 2);
   }
+  if (unattended && modeOf(root) === 'private') throw new FactoryError(UNATTENDED_NEEDS_TEAM, 2);
 }
 
 /**

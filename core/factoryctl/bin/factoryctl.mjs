@@ -175,7 +175,7 @@ async function main(argv) {
         const stop = runs.checkStop(root);
         settle(root);
         if (stop.length) throw new FactoryError(`STOP: ${stop.join('; ')}`, 2);
-        requirePolicy(root);
+        requirePolicy(root, { unattended: !!flags.unattended });
         const created = runs.newRun(root, {
           task: typeof flags.task === 'string' ? flags.task : more[0],
           issue: flags.issue ? Number(String(flags.issue).replace('#', '')) : undefined,
@@ -234,7 +234,7 @@ async function main(argv) {
 
     case 'revise': {
       if (!flags.pr && typeof flags.run !== 'string') throw new FactoryError('usage: revise --pr <number> | revise --run <id>');
-      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root) }) : reviseLocal(root, flags.run);
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root, { unattended: !!flags.unattended }) }) : reviseLocal(root, flags.run);
       return print(runs.nextAction(root, r));
     }
 

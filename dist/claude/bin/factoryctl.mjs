@@ -7701,10 +7701,12 @@ var configPaths = (root) => ({
   decisions: path4.join(root, decisionsRel(root)),
   protected: [charterRel(root), CONFIG, IGNORE, ".factory/current"]
 });
-function requirePolicy(root) {
+var UNATTENDED_NEEDS_TEAM = "unattended runs need team mode: CI and cron cannot see private files";
+function requirePolicy(root, { unattended = false } = {}) {
   for (const [what, file] of [["config", path4.join(root, CONFIG)], ["charter", path4.join(root, charterRel(root))]]) {
     if (!fs4.existsSync(file)) throw new FactoryError(`no factory ${what} at ${file}; run init first`, 2);
   }
+  if (unattended && modeOf(root) === "private") throw new FactoryError(UNATTENDED_NEEDS_TEAM, 2);
 }
 function ignoreRuntime(root, ...names) {
   for (const name of names) {
@@ -9217,13 +9219,48 @@ function resolveRun(root, event, payload, parts) {
 var PROTECTED = [...HUMAN_OWNED, ".factory/current"];
 var STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
 var HARMLESS_REDIRECT = /(?:\d|&)?>>?\s*(?:&\d|\/dev\/null)/g;
-function writesTo(segment, test) {
+var COPIER = /(^|\/)(cp|mv|install|ln|rsync)$/;
+var POLICY_NAMES = ["CHARTER.md", "factory.yaml", ".gitignore", "current"];
+var POLICY_FOLDER = /^(\.factory\/worktrees\/[^/]+\/)?(\.factory|docs(\/factory)?)$/;
+function copyTargets(segment, cwd) {
+  const words = segment.replace(/\d?>>?\s*\S+|<\s*\S+/g, " ").split(/\s+/).map((w) => w.replace(/["']/g, "").replace(/^\{\}$/, "*").replace(/^[\\({`$]+|[)}`&]+$/g, "")).filter(Boolean);
+  const at2 = words.findIndex((w) => COPIER.test(w));
+  if (at2 < 0) return [];
+  const verb = words[at2].match(COPIER)[2];
+  const sources = [];
+  let target;
+  for (let i = at2 + 1; i < words.length; i++) {
+    const flag = verb !== "rsync" && words[i].match(/^(?:--target-directory(?:=|$)|-[a-zA-Z]*?t)(.*)$/);
+    if (flag) target = flag[1] || words[++i];
+    else if (!words[i].startsWith("-")) sources.push(words[i]);
+  }
+  if (target === void 0) {
+    if (sources.length < 2) return [];
+    target = sources.pop();
+  }
+  const inside = cwd && path12.isAbsolute(target) ? path12.relative(cwd, target) : null;
+  const dest = path12.posix.normalize(inside === null || inside.startsWith("..") ? target : inside || ".").replace(/(.)\/+$/, "$1");
+  const out = [dest];
+  for (const source of sources.length ? sources : ["*"]) {
+    const name = /\/\.$/.test(source) ? "." : path12.posix.basename(source);
+    const glob = /[*?[]/.test(name);
+    if (glob || name === "." || (verb === "cp" || verb === "rsync") && source.endsWith("/")) {
+      const pattern = glob ? globToRegExp(name.replace(/\[[^\]]*\]/g, "?")) : null;
+      out.push(...POLICY_NAMES.filter((n) => !pattern || pattern.test(n)).map((n) => path12.posix.join(dest, n)));
+      continue;
+    }
+    const joined = path12.posix.join(dest, name);
+    out.push(joined);
+    if (POLICY_FOLDER.test(joined)) out.push(...[...POLICY_NAMES, "factory/CHARTER.md"].map((n) => path12.posix.join(joined, n)));
+  }
+  return out;
+}
+function writesTo(segment, test, cwd) {
   const s = segment.replace(HARMLESS_REDIRECT, " ");
   const redirected = [...s.matchAll(/>>?\s*["']?([^\s"'<>;&|()]+)/g)].map((m) => m[1]);
-  if (redirected.some(test)) return true;
+  if (redirected.some(test) || copyTargets(s, cwd).some(test)) return true;
   const words = s.split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, "")).filter(Boolean);
   if (/\b(tee|mv|rm|truncate|dd|writeFile\w*)\b/.test(s) || /\bsed\b.*\s(-i|--in-place)/.test(s)) return words.some(test);
-  if (/\bcp\b/.test(s)) return test(words.filter((w) => !w.startsWith("-") && !w.includes(">")).pop() || "");
   return false;
 }
 var WHOLE_FACTORY = /(^|\/)\.factory(\*|\/\.?\*+|\/\.)?$/;
@@ -9231,9 +9268,12 @@ function removesFactory(segment) {
   const words = segment.replace(HARMLESS_REDIRECT, " ").split(/\s+/).map((w) => w.replace(/["']/g, "").replace(/^[\\({`$]+|[)}`&]+$/g, "").replace(/\/+$/, "")).filter(Boolean);
   const at2 = words.findIndex((w) => /(^|\/)(rm|mv)$/.test(w));
   if (at2 < 0) return false;
-  const args = words.slice(at2 + 1).filter((w) => !w.startsWith("-"));
-  const keepLast = words[at2].endsWith("mv") && !words.some((w) => /^(-t|--target-directory)/.test(w));
-  return (keepLast ? args.slice(0, -1) : args).some((w) => WHOLE_FACTORY.test(w));
+  const rest = words.slice(at2 + 1);
+  const moves = words[at2].endsWith("mv");
+  const into = moves ? rest.findIndex((w) => /^(-[a-zA-Z]*t|--target-directory)$/.test(w)) : -1;
+  const named = moves && rest.some((w) => /^(-[a-zA-Z]*t|--target-directory)/.test(w));
+  const args = rest.filter((w, i) => !w.startsWith("-") && !(into >= 0 && i === into + 1));
+  return (moves && !named ? args.slice(0, -1) : args).some((w) => WHOLE_FACTORY.test(w));
 }
 function cleansIgnored(segment) {
   const rest = segment.match(/\bgit(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+clean\b(.*)$/)?.[1];
@@ -9266,8 +9306,8 @@ function guardCommand(command, { cwd } = {}) {
       return "merging into the default branch is not allowed";
     if (removesFactory(seg)) return "deleting .factory would remove the factory policy and run data; only a human may do that";
     if (cleansIgnored(seg)) return "git clean with -x or -X would delete ignored factory files; only a human may do that";
-    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)))) return "the charter and factory config are human-owned";
-    if (writesTo(seg, (w) => STATE_FILES.test(w))) return "run state is changed only through factoryctl";
+    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)), cwd)) return "the charter and factory config are human-owned";
+    if (writesTo(seg, (w) => STATE_FILES.test(w), cwd)) return "run state is changed only through factoryctl";
   }
   return null;
 }
@@ -9538,6 +9578,8 @@ var TEAM_IGNORE = [
   ""
 ].join("\n");
 var IGNORE_FILES = { private: "*\n", team: TEAM_IGNORE };
+var UNFINISHED_IGNORE = `${TEAM_IGNORE}# init-mode team did not finish: run it again.
+`;
 function sharedFiles(root, tier, report) {
   upsertBlock(root, "AGENTS.md", agentsSection(root, tier), report);
   if (!/^@AGENTS\.md$/m.test(read(root, "CLAUDE.md"))) appendLines(root, "CLAUDE.md", ["@AGENTS.md"], report);
@@ -9550,7 +9592,7 @@ function chooseMode(root, existing, answers) {
   const mode = existing ? modeOf(root) : asked || "private";
   if (asked === "private" && mode === "team") throw new FactoryError("this repository is already set up in team mode; going back to private is manual");
   if (asked === "team" && mode === "private") throw new FactoryError("this repository is set up in private mode; run init-mode team");
-  if (answers.unattended && mode === "private") throw new FactoryError("unattended runs need team mode: CI and cron cannot see private files");
+  if (answers.unattended && mode === "private") throw new FactoryError(UNATTENDED_NEEDS_TEAM);
   return mode;
 }
 function writeIgnore(root, mode, existing, report) {
@@ -9626,21 +9668,26 @@ function write(root, answers = {}) {
 function initTeam(root) {
   if (!isSetUp(root)) throw new FactoryError("no factory setup here; run init first");
   const report = newReport();
-  if (modeOf(root) === "team") {
+  const unfinished = read(root, IGNORE) === UNFINISHED_IGNORE;
+  if (!unfinished && modeOf(root) === "team") {
     report.notes.push("already in team mode");
     return { ...report, review: [] };
   }
   const { tier } = loadConfig(root);
   const file = path13.join(root, IGNORE);
-  const old = fs13.existsSync(file) ? read(root, IGNORE) : null;
-  writeFile(file, TEAM_IGNORE);
-  const hidden = hidingRule(root);
-  if (old === null) fs13.rmSync(file);
-  else writeFile(file, old);
-  if (hidden) throw new FactoryError(`.factory is still ignored by ${hidden}; remove that rule and run init-mode team again`);
-  sharedFiles(root, tier, report);
-  createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, "", report);
-  ignoreRuntime(root, "runs", "worktrees", "cache");
+  const old = unfinished ? IGNORE_FILES.private : fs13.existsSync(file) ? read(root, IGNORE) : null;
+  writeFile(file, UNFINISHED_IGNORE);
+  try {
+    const hidden = hidingRule(root);
+    if (hidden) throw new FactoryError(`.factory is still ignored by ${hidden}; remove that rule and run init-mode team again`);
+    sharedFiles(root, tier, report);
+    createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, "", report);
+    ignoreRuntime(root, "runs", "worktrees", "cache");
+  } catch (e) {
+    if (old === null) fs13.rmSync(file);
+    else writeFile(file, old);
+    throw e;
+  }
   writeFile(file, TEAM_IGNORE);
   report[old === null ? "created" : "updated"].push(IGNORE);
   const shared = [".factory", "AGENTS.md", "CLAUDE.md", ".claude/settings.json", ...isLegacy(root) ? ["docs/factory"] : []];
@@ -11052,7 +11099,7 @@ async function main(argv) {
         const stop = checkStop(root);
         settle(root);
         if (stop.length) throw new FactoryError(`STOP: ${stop.join("; ")}`, 2);
-        requirePolicy(root);
+        requirePolicy(root, { unattended: !!flags.unattended });
         const created = newRun(root, {
           task: typeof flags.task === "string" ? flags.task : more[0],
           issue: flags.issue ? Number(String(flags.issue).replace("#", "")) : void 0,
@@ -11120,7 +11167,7 @@ async function main(argv) {
     }
     case "revise": {
       if (!flags.pr && typeof flags.run !== "string") throw new FactoryError("usage: revise --pr <number> | revise --run <id>");
-      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root) }) : reviseLocal(root, flags.run);
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root, { unattended: !!flags.unattended }) }) : reviseLocal(root, flags.run);
       return print(nextAction(root, r));
     }
     case "check-stop": {

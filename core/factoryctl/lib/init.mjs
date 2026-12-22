@@ -7,7 +7,7 @@ import { dockerAvailable } from './sandbox.mjs';
 import { priceTable } from './pricing.mjs';
 import {
   CHARTER, CONFIG, IGNORE, LEGACY_CHARTER, agentsSection, charterRel, decisionsRel, hidingRule, ignoreRuntime,
-  isLegacy, isSetUp, modeOf,
+  isLegacy, isSetUp, modeOf, UNATTENDED_NEEDS_TEAM,
 } from './layout.mjs';
 
 const has = (root, f) => fs.existsSync(path.join(root, f));
@@ -184,6 +184,8 @@ const TEAM_IGNORE = [
   '!ROUTINES.md', '!factory-headless.sh', '',
 ].join('\n');
 const IGNORE_FILES = { private: '*\n', team: TEAM_IGNORE };
+// The team rules while `init-mode team` is still working, so that a rerun after a crash knows to finish.
+const UNFINISHED_IGNORE = `${TEAM_IGNORE}# init-mode team did not finish: run it again.\n`;
 
 /** The files team mode shares with everyone who clones the repository. */
 function sharedFiles(root, tier, report) {
@@ -201,7 +203,7 @@ function chooseMode(root, existing, answers) {
   const mode = existing ? modeOf(root) : asked || 'private';
   if (asked === 'private' && mode === 'team') throw new FactoryError('this repository is already set up in team mode; going back to private is manual');
   if (asked === 'team' && mode === 'private') throw new FactoryError('this repository is set up in private mode; run init-mode team');
-  if (answers.unattended && mode === 'private') throw new FactoryError('unattended runs need team mode: CI and cron cannot see private files');
+  if (answers.unattended && mode === 'private') throw new FactoryError(UNATTENDED_NEEDS_TEAM);
   return mode;
 }
 
@@ -289,24 +291,27 @@ export function write(root, answers = {}) {
 export function initTeam(root) {
   if (!isSetUp(root)) throw new FactoryError('no factory setup here; run init first');
   const report = newReport();
-  if (modeOf(root) === 'team') {
+  const unfinished = read(root, IGNORE) === UNFINISHED_IGNORE;
+  if (!unfinished && modeOf(root) === 'team') {
     report.notes.push('already in team mode');
     return { ...report, review: [] };
   }
   const { tier } = loadConfig(root);
   const file = path.join(root, IGNORE);
-  const old = fs.existsSync(file) ? read(root, IGNORE) : null;
-  // Try the team rules first: if another rule still hides the config, nothing shared may change.
-  writeFile(file, TEAM_IGNORE);
-  const hidden = hidingRule(root);
-  if (old === null) fs.rmSync(file);
-  else writeFile(file, old);
-  if (hidden) throw new FactoryError(`.factory is still ignored by ${hidden}; remove that rule and run init-mode team again`);
-
-  sharedFiles(root, tier, report);
-  createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, '', report);
-  ignoreRuntime(root, 'runs', 'worktrees', 'cache');
-  // Last, so that until everything else is in place the repository still counts as private and a rerun finishes the job.
+  const old = unfinished ? IGNORE_FILES.private : fs.existsSync(file) ? read(root, IGNORE) : null;
+  // The team rules go in first: if another rule still hides the config, nothing shared may change.
+  writeFile(file, UNFINISHED_IGNORE);
+  try {
+    const hidden = hidingRule(root);
+    if (hidden) throw new FactoryError(`.factory is still ignored by ${hidden}; remove that rule and run init-mode team again`);
+    sharedFiles(root, tier, report);
+    createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, '', report);
+    ignoreRuntime(root, 'runs', 'worktrees', 'cache');
+  } catch (e) {
+    if (old === null) fs.rmSync(file);
+    else writeFile(file, old);
+    throw e;
+  }
   writeFile(file, TEAM_IGNORE);
   report[old === null ? 'created' : 'updated'].push(IGNORE);
 
