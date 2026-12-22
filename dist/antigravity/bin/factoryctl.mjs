@@ -114,17 +114,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path17) {
-      const ctrl = callVisitor(key, node, visitor, path17);
+    function visit_(key, node, visitor, path19) {
+      const ctrl = callVisitor(key, node, visitor, path19);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path17, ctrl);
-        return visit_(key, ctrl, visitor, path17);
+        replaceNode(key, path19, ctrl);
+        return visit_(key, ctrl, visitor, path19);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path17 = Object.freeze(path17.concat(node));
+          path19 = Object.freeze(path19.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path17);
+            const ci = visit_(i, node.items[i], visitor, path19);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -135,13 +135,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path17 = Object.freeze(path17.concat(node));
-          const ck = visit_("key", node.key, visitor, path17);
+          path19 = Object.freeze(path19.concat(node));
+          const ck = visit_("key", node.key, visitor, path19);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path17);
+          const cv = visit_("value", node.value, visitor, path19);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -162,17 +162,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path17) {
-      const ctrl = await callVisitor(key, node, visitor, path17);
+    async function visitAsync_(key, node, visitor, path19) {
+      const ctrl = await callVisitor(key, node, visitor, path19);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path17, ctrl);
-        return visitAsync_(key, ctrl, visitor, path17);
+        replaceNode(key, path19, ctrl);
+        return visitAsync_(key, ctrl, visitor, path19);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path17 = Object.freeze(path17.concat(node));
+          path19 = Object.freeze(path19.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path17);
+            const ci = await visitAsync_(i, node.items[i], visitor, path19);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -183,13 +183,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path17 = Object.freeze(path17.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path17);
+          path19 = Object.freeze(path19.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path19);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path17);
+          const cv = await visitAsync_("value", node.value, visitor, path19);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -216,23 +216,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path17) {
+    function callVisitor(key, node, visitor, path19) {
       if (typeof visitor === "function")
-        return visitor(key, node, path17);
+        return visitor(key, node, path19);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path17);
+        return visitor.Map?.(key, node, path19);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path17);
+        return visitor.Seq?.(key, node, path19);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path17);
+        return visitor.Pair?.(key, node, path19);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path17);
+        return visitor.Scalar?.(key, node, path19);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path17);
+        return visitor.Alias?.(key, node, path19);
       return void 0;
     }
-    function replaceNode(key, path17, node) {
-      const parent = path17[path17.length - 1];
+    function replaceNode(key, path19, node) {
+      const parent = path19[path19.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -844,10 +844,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path17, value) {
+    function collectionFromPath(schema, path19, value) {
       let v = value;
-      for (let i = path17.length - 1; i >= 0; --i) {
-        const k = path17[i];
+      for (let i = path19.length - 1; i >= 0; --i) {
+        const k = path19[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -866,7 +866,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path17) => path17 == null || typeof path17 === "object" && !!path17[Symbol.iterator]().next().done;
+    var isEmptyPath = (path19) => path19 == null || typeof path19 === "object" && !!path19[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -896,11 +896,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path17, value) {
-        if (isEmptyPath(path17))
+      addIn(path19, value) {
+        if (isEmptyPath(path19))
           this.add(value);
         else {
-          const [key, ...rest] = path17;
+          const [key, ...rest] = path19;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -914,8 +914,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path17) {
-        const [key, ...rest] = path17;
+      deleteIn(path19) {
+        const [key, ...rest] = path19;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -929,8 +929,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path17, keepScalar) {
-        const [key, ...rest] = path17;
+      getIn(path19, keepScalar) {
+        const [key, ...rest] = path19;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -948,8 +948,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path17) {
-        const [key, ...rest] = path17;
+      hasIn(path19) {
+        const [key, ...rest] = path19;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -959,8 +959,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path17, value) {
-        const [key, ...rest] = path17;
+      setIn(path19, value) {
+        const [key, ...rest] = path19;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3475,9 +3475,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path17, value) {
+      addIn(path19, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path17, value);
+          this.contents.addIn(path19, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3552,14 +3552,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path17) {
-        if (Collection.isEmptyPath(path17)) {
+      deleteIn(path19) {
+        if (Collection.isEmptyPath(path19)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path17) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path19) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3574,10 +3574,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path17, keepScalar) {
-        if (Collection.isEmptyPath(path17))
+      getIn(path19, keepScalar) {
+        if (Collection.isEmptyPath(path19))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path17, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path19, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3588,10 +3588,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path17) {
-        if (Collection.isEmptyPath(path17))
+      hasIn(path19) {
+        if (Collection.isEmptyPath(path19))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path17) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path19) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3608,13 +3608,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path17, value) {
-        if (Collection.isEmptyPath(path17)) {
+      setIn(path19, value) {
+        if (Collection.isEmptyPath(path19)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path17), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path19), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path17, value);
+          this.contents.setIn(path19, value);
         }
       }
       /**
@@ -5575,9 +5575,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path17) => {
+    visit.itemAtPath = (cst, path19) => {
       let item = cst;
-      for (const [field, index] of path17) {
+      for (const [field, index] of path19) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5586,23 +5586,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path17) => {
-      const parent = visit.itemAtPath(cst, path17.slice(0, -1));
-      const field = path17[path17.length - 1][0];
+    visit.parentCollection = (cst, path19) => {
+      const parent = visit.itemAtPath(cst, path19.slice(0, -1));
+      const field = path19[path19.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path17, item, visitor) {
-      let ctrl = visitor(item, path17);
+    function _visit(path19, item, visitor) {
+      let ctrl = visitor(item, path19);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path17.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path19.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5613,10 +5613,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path17);
+            ctrl = ctrl(item, path19);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path17) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path19) : ctrl;
     }
     exports.visit = visit;
   }
@@ -6918,14 +6918,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs18 = this.flowScalar(this.type);
+              const fs20 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs18, sep: [] });
+                map.items.push({ start, key: fs20, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs18);
+                this.stack.push(fs20);
               } else {
-                Object.assign(it, { key: fs18, sep: [] });
+                Object.assign(it, { key: fs20, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7053,13 +7053,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs18 = this.flowScalar(this.type);
+              const fs20 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs18, sep: [] });
+                fc.items.push({ start: [], key: fs20, sep: [] });
               else if (it.sep)
-                this.stack.push(fs18);
+                this.stack.push(fs20);
               else
-                Object.assign(it, { key: fs18, sep: [] });
+                Object.assign(it, { key: fs20, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7368,7 +7368,7 @@ var require_dist = __commonJS({
 });
 
 // core/factoryctl/bin/factoryctl.mjs
-import fs17 from "node:fs";
+import fs19 from "node:fs";
 
 // core/factoryctl/lib/util.mjs
 import fs from "node:fs";
@@ -7551,15 +7551,223 @@ function loadConfig(root) {
 }
 
 // core/factoryctl/lib/run.mjs
+import fs6 from "node:fs";
+import path6 from "node:path";
+import crypto2 from "node:crypto";
+
+// core/factoryctl/lib/layout.mjs
+import fs4 from "node:fs";
+import path4 from "node:path";
+
+// core/factoryctl/lib/projects.mjs
 import fs3 from "node:fs";
+import os from "node:os";
 import path3 from "node:path";
 import crypto from "node:crypto";
-var runsDir = (root) => path3.join(root, ".factory", "runs");
-var runDir = (root, id) => path3.join(runsDir(root), id);
-var currentFile = (root) => path3.join(root, ".factory", "current");
+var ID = /^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}$/;
+var USAGE = "usage: projects add [--path <dir>] | list [--json] | remove <id>";
+var factoryHome = () => process.env.FACTORY_HOME || path3.join(os.homedir(), ".factory");
+var registryFile = () => path3.join(factoryHome(), "projects.json");
+var isProjectId = (id) => typeof id === "string" && id.length <= 60 && ID.test(id);
+var real = (p) => {
+  try {
+    return fs3.realpathSync(p);
+  } catch {
+    return path3.resolve(p);
+  }
+};
+function projectId(root) {
+  const dir = real(root);
+  const slug = path3.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "project";
+  return `${slug}-${crypto.createHash("sha256").update(dir).digest("hex").slice(0, 6)}`;
+}
+function load() {
+  const file = registryFile();
+  const bad = (reason) => Object.assign(new FactoryError(`cannot read ${file}: ${reason}`), { reason });
+  let doc = { version: 1, projects: [] };
+  try {
+    doc = JSON.parse(fs3.readFileSync(file, "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT") throw bad(e.message);
+  }
+  if (!doc || typeof doc !== "object" || doc.version !== 1) throw bad(`unsupported version ${doc?.version}`);
+  if (!Array.isArray(doc.projects)) throw bad("projects must be an array");
+  return doc.projects;
+}
+var usable = (e) => e && typeof e === "object" && isProjectId(e.id) && typeof e.root === "string" && path3.isAbsolute(e.root);
+var readRegistry = () => load().filter(usable);
+function save(projects) {
+  const file = registryFile();
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs3.mkdirSync(path3.dirname(file), { recursive: true });
+    fs3.writeFileSync(tmp, `${JSON.stringify({ version: 1, projects }, null, 2)}
+`);
+    fs3.renameSync(tmp, file);
+  } catch (e) {
+    fs3.rmSync(tmp, { force: true });
+    throw Object.assign(new FactoryError(`cannot write ${file}: ${e.message}`), { reason: e.message });
+  }
+}
+function addProject(dir) {
+  let isDir = false;
+  try {
+    isDir = fs3.statSync(dir).isDirectory();
+  } catch {
+  }
+  if (!isDir) throw new FactoryError(`not a directory: ${dir}`);
+  const root = real(repoRoot(real(dir)));
+  const id = projectId(root);
+  const all = load();
+  const known = all.find((p) => p?.id === id);
+  if (known) return { project: known, added: false };
+  const project = { id, name: path3.basename(root), root, added: now() };
+  save([...all, project]);
+  return { project, added: true };
+}
+function removeProject(id) {
+  const all = load();
+  const hit = all.find((p) => p?.id === id);
+  if (!hit) throw new FactoryError(`no project "${id}"`);
+  save(all.filter((p) => p !== hit));
+  return hit;
+}
+var folderExists = (root) => {
+  try {
+    return fs3.statSync(root).isDirectory();
+  } catch {
+    return false;
+  }
+};
+function registryResolver() {
+  return {
+    resolve: (id) => isProjectId(id) ? readRegistry().find((p) => p.id === id)?.root ?? null : null,
+    list: () => readRegistry()
+  };
+}
+function projectsCommand(sub, more, flags) {
+  const usage = () => new FactoryError(USAGE);
+  if (sub === "add") {
+    if (flags.path !== void 0 && typeof flags.path !== "string") throw usage();
+    const { project, added } = addProject(flags.path ?? process.cwd());
+    return `${added ? "registered" : "already registered"} ${project.id}  ${project.root}`;
+  }
+  if (sub === "list") {
+    const all = readRegistry().map((p) => ({ ...p, available: folderExists(p.root) }));
+    if (flags.json) return all;
+    return all.length ? all.map((p) => `${p.id}  ${p.name}  ${p.root}${p.available ? "" : "  (missing)"}`).join("\n") : "no projects registered";
+  }
+  if (sub === "remove" && more[0]) return `removed ${removeProject(more[0]).id}`;
+  throw usage();
+}
+
+// core/factoryctl/lib/layout.mjs
+var CONFIG = ".factory/factory.yaml";
+var IGNORE = ".factory/.gitignore";
+var CHARTER = ".factory/CHARTER.md";
+var LEGACY_CHARTER = "docs/factory/CHARTER.md";
+var HUMAN_OWNED = [CHARTER, LEGACY_CHARTER, CONFIG, IGNORE];
+var has = (root, rel) => fs4.existsSync(path4.join(root, rel));
+var isLegacy = (root) => !has(root, CHARTER) && has(root, LEGACY_CHARTER);
+var charterRel = (root) => isLegacy(root) ? LEGACY_CHARTER : CHARTER;
+var decisionsRel = (root) => isLegacy(root) ? "docs/factory/decisions" : ".factory/decisions";
+var isSetUp = (root) => [CONFIG, CHARTER, LEGACY_CHARTER].some((f) => has(root, f));
+var modeOf = (root) => git(root, ["check-ignore", "-q", CONFIG], { allowFail: true }) !== null ? "private" : "team";
+function hidingRule(root) {
+  if (modeOf(root) !== "private") return null;
+  const [, source, line, pattern] = git(root, ["check-ignore", "-v", CONFIG]).split("	")[0].match(/^(.*?):(\d+):(.*)$/);
+  return `${source}:${line} "${pattern}"`;
+}
+var real2 = (p) => {
+  try {
+    return fs4.realpathSync(p);
+  } catch {
+    return path4.resolve(p);
+  }
+};
+function guarded(root) {
+  const dir = path4.join(root, ".factory");
+  try {
+    if (!fs4.statSync(dir).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  return real2(dir) !== real2(factoryHome()) || isSetUp(root);
+}
+var policyFiles = (root) => ({ charter: path4.join(root, charterRel(root)), config: path4.join(root, CONFIG) });
+var configPaths = (root) => ({
+  mode: modeOf(root),
+  ...policyFiles(root),
+  decisions: path4.join(root, decisionsRel(root)),
+  protected: [charterRel(root), CONFIG, IGNORE, ".factory/current"]
+});
+var UNATTENDED_NEEDS_TEAM = "unattended runs need team mode: CI and cron cannot see private files";
+function requirePolicy(root, { unattended = false } = {}) {
+  for (const [what, file] of [["config", path4.join(root, CONFIG)], ["charter", path4.join(root, charterRel(root))]]) {
+    if (!fs4.existsSync(file)) throw new FactoryError(`no factory ${what} at ${file}; run init first`, 2);
+  }
+  if (unattended && modeOf(root) === "private") throw new FactoryError(UNATTENDED_NEEDS_TEAM, 2);
+}
+function ignoreRuntime(root, ...names) {
+  for (const name of names) {
+    const file = path4.join(root, ".factory", name, ".gitignore");
+    if (!fs4.existsSync(file)) writeFile(file, "*\n");
+  }
+}
+function agentsSection(root, tier, { absolute = false } = {}) {
+  const at2 = (rel) => absolute ? path4.join(root, rel) : rel;
+  const vars = { tier, charter: at2(charterRel(root)), decisions: at2(decisionsRel(root)) };
+  return fs4.readFileSync(path4.join(assetDir("templates"), "agents-section.md"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k]);
+}
+
+// core/factoryctl/lib/policy.mjs
+import fs5 from "node:fs";
+import path5 from "node:path";
+var COPIES = { charter: "CHARTER.md", config: "factory.yaml" };
+var liveFiles = (root) => ({ charter: charterRel(root), config: CONFIG });
+var bytes = (file) => {
+  try {
+    return fs5.readFileSync(file);
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+};
+function copyPolicy(root, dir) {
+  const record = {};
+  for (const [kind, rel] of Object.entries(liveFiles(root))) {
+    const live = bytes(path5.join(root, rel));
+    const copy = path5.join(dir, "policy", COPIES[kind]);
+    if (live) writeFile(copy, live);
+    else fs5.rmSync(copy, { force: true });
+    record[kind] = live ? rel : null;
+  }
+  return record;
+}
+function policyChanges(root, dir, record) {
+  if (!record) return [];
+  return Object.entries(liveFiles(root)).flatMap(([kind, rel]) => {
+    const live = bytes(path5.join(root, rel));
+    const recorded = record[kind];
+    if (!recorded) return live ? [rel] : [];
+    const copy = bytes(path5.join(dir, "policy", COPIES[kind]));
+    return live && copy && live.equals(copy) ? [] : [live ? rel : recorded];
+  });
+}
+function requireUnchangedPolicy(root, dir, record) {
+  const changed = policyChanges(root, dir, record);
+  if (changed.length) {
+    throw new FactoryError(`policy changed since this run started: ${changed.join(", ")}; review the change (the copy from the start is in ${dir}/policy/), then a human runs: factoryctl run policy accept`, 2);
+  }
+}
+
+// core/factoryctl/lib/run.mjs
+var runsDir = (root) => path6.join(root, ".factory", "runs");
+var runDir = (root, id) => path6.join(runsDir(root), id);
+var currentFile = (root) => path6.join(root, ".factory", "current");
 function currentId(root) {
   try {
-    return fs3.readFileSync(currentFile(root), "utf8").trim() || null;
+    return fs6.readFileSync(currentFile(root), "utf8").trim() || null;
   } catch {
     return null;
   }
@@ -7567,23 +7775,23 @@ function currentId(root) {
 function loadRun(root, id = currentId(root)) {
   if (!id) throw new FactoryError("no current run; pass --run <id>");
   if (!/^[\w.-]+$/.test(id)) throw new FactoryError(`bad run id: ${id}`);
-  const run = readJson(path3.join(runDir(root, id), "run.json"));
+  const run = readJson(path6.join(runDir(root, id), "run.json"));
   if (!run) throw new FactoryError(`run not found: ${id}`);
   return run;
 }
 function saveRun(root, run) {
   run.updated = now();
-  writeJson(path3.join(runDir(root, run.id), "run.json"), run);
+  writeJson(path6.join(runDir(root, run.id), "run.json"), run);
   return run;
 }
 var listRuns = (root) => {
-  if (!fs3.existsSync(runsDir(root))) return [];
-  return fs3.readdirSync(runsDir(root)).map((id) => readJson(path3.join(runDir(root, id), "run.json"))).filter(Boolean).sort((a, b) => b.created.localeCompare(a.created));
+  if (!fs6.existsSync(runsDir(root))) return [];
+  return fs6.readdirSync(runsDir(root)).filter((id) => !id.startsWith(".")).map((id) => readJson(path6.join(runDir(root, id), "run.json"))).filter(Boolean).sort((a, b) => b.created.localeCompare(a.created));
 };
 function addEvent(root, id, type, data = {}, extra = {}) {
   const dir = runDir(root, id);
-  if (!fs3.existsSync(dir)) return;
-  fs3.appendFileSync(path3.join(dir, "events.jsonl"), JSON.stringify({ ts: now(), run: id, type, ...extra, data }) + "\n");
+  if (!fs6.existsSync(dir)) return;
+  fs6.appendFileSync(path6.join(dir, "events.jsonl"), JSON.stringify({ ts: now(), run: id, type, ...extra, data }) + "\n");
 }
 function newRun(root, { task, issue, unattended = false, arch }) {
   const cfg = loadConfig(root);
@@ -7599,7 +7807,7 @@ function newRun(root, { task, issue, unattended = false, arch }) {
   if (existing) throw new FactoryError(`issue #${issue} already has run ${existing.id} (${existing.status}); resume it instead`);
   const stamp2 = now().replace(/[-:]/g, "").slice(0, 15).replace("T", "-");
   let id = `${stamp2}-${issue ? `issue-${issue}` : slugify(task, 32)}`;
-  for (let n = 2; fs3.existsSync(runDir(root, id)); n++) id = `${id.replace(/-\d$/, "")}-${n}`;
+  for (let n = 2; fs6.existsSync(runDir(root, id)); n++) id = `${id.replace(/-\d$/, "")}-${n}`;
   const run = {
     id,
     task,
@@ -7620,7 +7828,9 @@ function newRun(root, { task, issue, unattended = false, arch }) {
     created: now(),
     stages: cfg.pipeline.map((s) => ({ ...s, status: "pending", iterations: 0, red: 0, verdict: null }))
   };
-  for (const sub of ["arch", "spec", "logs", "gates"]) fs3.mkdirSync(path3.join(runDir(root, id), sub), { recursive: true });
+  ignoreRuntime(root, "runs");
+  for (const sub of ["arch", "spec", "logs", "gates"]) fs6.mkdirSync(path6.join(runDir(root, id), sub), { recursive: true });
+  run.policy = copyPolicy(root, runDir(root, id));
   saveRun(root, run);
   writeFile(currentFile(root), id + "\n");
   addEvent(root, id, "run.created", { task, issue: run.issue, unattended });
@@ -7636,25 +7846,24 @@ var stageOf = (run, id) => {
   return s;
 };
 function changedFiles(root, run) {
-  if (!run.worktree || !fs3.existsSync(run.worktree)) return [];
+  if (!run.worktree || !fs6.existsSync(run.worktree)) return [];
   const tracked = git(run.worktree, ["diff", "--name-only", "--no-renames", run.base], { allowFail: true }) || "";
   const untracked = git(run.worktree, ["ls-files", "--others", "--exclude-standard"], { allowFail: true }) || "";
   return [...new Set([...tracked.split("\n"), ...untracked.split("\n")].filter(Boolean))];
 }
 function fingerprint(root, run) {
-  if (!run.worktree || !fs3.existsSync(run.worktree)) return null;
-  const hash = crypto.createHash("sha256");
+  if (!run.worktree || !fs6.existsSync(run.worktree)) return null;
+  const hash = crypto2.createHash("sha256");
   for (const file of changedFiles(root, run).sort()) {
-    const full2 = path3.join(run.worktree, file);
+    const full2 = path6.join(run.worktree, file);
     hash.update(`${file}\0`);
-    hash.update(fs3.existsSync(full2) && fs3.statSync(full2).isFile() ? fs3.readFileSync(full2) : "deleted");
+    hash.update(fs6.existsSync(full2) && fs6.statSync(full2).isFile() ? fs6.readFileSync(full2) : "deleted");
   }
   return hash.digest("hex");
 }
-var HUMAN_OWNED = ["docs/factory/CHARTER.md", ".factory/factory.yaml"];
 function diffLines(run, cfg) {
-  if (!run.worktree || !fs3.existsSync(run.worktree)) return 0;
-  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, "docs/factory/decisions/**"];
+  if (!run.worktree || !fs6.existsSync(run.worktree)) return 0;
+  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, "docs/factory/decisions/**", ".factory/decisions/**"];
   const out = git(run.worktree, ["diff", "--numstat", run.slice_base || run.base], { allowFail: true }) || "";
   return out.split("\n").filter(Boolean).reduce((sum2, line) => {
     const [add, del, file] = line.split("	");
@@ -7674,7 +7883,7 @@ function needsHuman(stage, ctx) {
   if (stage.gate?.human_if) return stage.gate.human_if.some((c) => evalCondition(c, ctx));
   return false;
 }
-var gateFile = (root, id, name) => path3.join(runDir(root, id), "gates", `approval-${name}.json`);
+var gateFile = (root, id, name) => path6.join(runDir(root, id), "gates", `approval-${name}.json`);
 var ARTIFACTS = { architect: "arch/ARCHITECTURE.md", spec: "spec/SPEC.md" };
 function requestGate(root, run, name, artifact = ARTIFACTS[name] || null) {
   const gate = { name, status: "pending", artifact, requested: now(), decided: null, by: null, comment: null };
@@ -7717,17 +7926,60 @@ function retry(root, run) {
 function provideTemplates(root, run, stage) {
   if (!stage.skill) return;
   for (const name of [stage.skill, `factory-${stage.skill}`]) {
-    const refs = path3.join(assetDir("skills"), name, "references");
-    if (fs3.existsSync(refs)) fs3.cpSync(refs, path3.join(runDir(root, run.id), "templates"), { recursive: true });
+    const refs = path6.join(assetDir("skills"), name, "references");
+    if (fs6.existsSync(refs)) fs6.cpSync(refs, path6.join(runDir(root, run.id), "templates"), { recursive: true });
   }
+}
+var checkPolicy = (root, run) => requireUnchangedPolicy(root, runDir(root, run.id), run.policy);
+var changedPolicy = (root, run) => policyChanges(root, runDir(root, run.id), run.policy);
+var isFinished = (run) => ["pr_open", "done", "failed"].includes(run.status);
+var OVERTAKEN = "policy was accepted while this was under way; nothing was recorded, run it again";
+function reloadForEvidence(root, run) {
+  const fresh = loadRun(root, run.id);
+  if ((fresh.policy_accepts ?? 0) !== (run.policy_accepts ?? 0)) throw new FactoryError(OVERTAKEN, 2);
+  checkPolicy(root, fresh);
+  Object.assign(run, fresh);
+}
+function refuseOvertakenReview(run, id) {
+  const running = (name) => run.stages.find((s) => s.id === name && s.status === "running");
+  const stage = running(id) || running("revise");
+  if (stage?.overtaken) {
+    throw new FactoryError(`policy was accepted while this was under way; nothing was recorded. Start the ${stage.id} stage again (run stage start ${stage.id}), then the reviewer`, 2);
+  }
+}
+var CHECKED_STAGES = ["implement", "revise", "verify", "critique", "pr"];
+function acceptPolicy(root, run) {
+  for (const rel of Object.values(liveFiles(root))) {
+    if (!fs6.existsSync(path6.join(root, rel))) throw new FactoryError(`cannot accept: ${path6.join(root, rel)} is missing`, 2);
+  }
+  const files = policyChanges(root, runDir(root, run.id), run.policy);
+  if (!files.length) return files;
+  run.gate = null;
+  run.revert_check = null;
+  run.policy_accepts = (run.policy_accepts ?? 0) + 1;
+  if (run.status === "awaiting_human" && !run.stages.some((s) => s.status === "gated")) run.status = "running";
+  for (const stage of run.stages) {
+    if (stage.status === "running" && ["verify", "critique", "revise"].includes(stage.id)) stage.overtaken = true;
+    if (stage.id !== "verify" && stage.id !== "critique") continue;
+    stage.verdict = null;
+    stage.iterations = 0;
+    if (["ok", "gated", "skipped"].includes(stage.status)) stage.status = "pending";
+  }
+  saveRun(root, run);
+  run.policy = copyPolicy(root, runDir(root, run.id));
+  saveRun(root, run);
+  addEvent(root, run.id, "policy.accepted", { files });
+  return files;
 }
 function startStage(root, run, id) {
   const stage = stageOf(run, id);
+  if (CHECKED_STAGES.includes(id)) checkPolicy(root, run);
   refuseIfBlocked(run);
   stage.status = "running";
   stage.iterations += 1;
   stage.red = 0;
   stage.verdict = null;
+  delete stage.overtaken;
   if (id === "implement" || id === "revise") {
     run.gate = null;
     run.revert_check = null;
@@ -7743,9 +7995,9 @@ function startStage(root, run, id) {
 }
 function unmet(root, run, stage, cfg) {
   if (stage.id === "architect" && run.arch_needed === null) return "record the decision first: run set arch_needed=true|false";
-  if (stage.id === "architect" && run.arch_needed && !fs3.existsSync(path3.join(runDir(root, run.id), ARTIFACTS.architect)))
+  if (stage.id === "architect" && run.arch_needed && !fs6.existsSync(path6.join(runDir(root, run.id), ARTIFACTS.architect)))
     return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
-  if (stage.id === "spec" && !fs3.existsSync(path3.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
+  if (stage.id === "spec" && !fs6.existsSync(path6.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
   const tree = fingerprint(root, run);
   const stale = (evidence) => (evidence?.tree ?? null) !== tree;
   if (stage.id === "implement" || stage.id === "revise") {
@@ -7760,15 +8012,19 @@ function unmet(root, run, stage, cfg) {
     if (stage.verdict?.verdict !== "ACCEPT") return `no ACCEPT verdict recorded for ${stage.id}`;
     if (stale(stage.verdict)) return "files changed after the verdict; verify again";
   }
-  const verify = run.stages.find((x) => x.id === "verify");
-  const needsVerify = (stage.id === "pr" || stage.id === "revise") && verify && verify.enabled !== false && verify.status !== "skipped";
-  if (needsVerify && verify.verdict && stale(verify.verdict)) return "files changed after verify accepted them";
-  if (stage.id === "revise" && needsVerify && verify.verdict?.verdict !== "ACCEPT") return "verify has not accepted the revised change";
+  if (stage.id === "pr" || stage.id === "revise") {
+    for (const review of run.stages.filter((x) => x.id === "verify" || x.id === "critique")) {
+      if (review.enabled === false || review.status === "skipped" || !evalCondition(review.when, { root, run, cfg })) continue;
+      if (review.verdict?.verdict !== "ACCEPT") return `${review.id} has not accepted the ${stage.id === "revise" ? "revised " : ""}change`;
+      if (stale(review.verdict)) return `files changed after ${review.id} accepted them`;
+    }
+  }
   if (stage.id === "pr" && !run.pr) return "record the PR first: run set pr=<url>";
   return null;
 }
 function endStage(root, run, id, { status = "ok", note = "" } = {}) {
   if (!["ok", "fail", "skipped"].includes(status)) throw new FactoryError("status must be ok, fail or skipped");
+  if (CHECKED_STAGES.includes(id)) checkPolicy(root, run);
   const cfg = loadConfig(root);
   const stage = stageOf(run, id);
   if (status === "skipped" && ["implement", "verify", "pr"].includes(id)) throw new FactoryError(`${id} cannot be skipped by hand`);
@@ -7865,6 +8121,7 @@ function nextAction(root, run) {
       run: run.id,
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
+      ...policyFiles(root),
       unattended: run.unattended
     };
   }
@@ -7923,10 +8180,10 @@ function trigger(root, run, name) {
 }
 
 // core/factoryctl/lib/cost.mjs
-import fs4 from "node:fs";
-import os from "node:os";
-import path4 from "node:path";
-import crypto2 from "node:crypto";
+import fs7 from "node:fs";
+import os2 from "node:os";
+import path7 from "node:path";
+import crypto3 from "node:crypto";
 
 // core/factoryctl/lib/pricing.mjs
 var AS_OF = "2026-11-03";
@@ -8043,26 +8300,26 @@ function repriceRows(rows, table) {
 var LOCK_STALE_MS = 3e4;
 var SAFE = /^[A-Za-z0-9][\w.-]*$/;
 var isMap2 = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var sha1 = (data) => crypto2.createHash("sha1").update(data).digest("hex");
+var sha1 = (data) => crypto3.createHash("sha1").update(data).digest("hex");
 var r62 = (x) => Math.round(x * 1e6) / 1e6;
 var num2 = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
 var zero = () => Object.fromEntries(KINDS.map((k) => [k, 0]));
 var text = (file) => {
   try {
-    return fs4.readFileSync(file, "utf8");
+    return fs7.readFileSync(file, "utf8");
   } catch {
     return null;
   }
 };
 var size = (file) => {
   try {
-    return fs4.statSync(file).size;
+    return fs7.statSync(file).size;
   } catch {
     return null;
   }
 };
-var costDir = (root, id) => path4.join(runDir(root, id), "cost");
-var at = (root, id, name) => path4.join(costDir(root, id), name);
+var costDir = (root, id) => path7.join(runDir(root, id), "cost");
+var at = (root, id, name) => path7.join(costDir(root, id), name);
 var readSummary = (root, id) => readJson(at(root, id, "summary.json"), null);
 function readRecords(root, id) {
   const t = text(at(root, id, "records.jsonl"));
@@ -8070,26 +8327,26 @@ function readRecords(root, id) {
 }
 var sleep = (ms2) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms2);
 function acquire(dir, waitMs) {
-  fs4.mkdirSync(dir, { recursive: true });
-  const file = path4.join(dir, "refresh.lock");
-  const token = crypto2.randomBytes(8).toString("hex");
+  fs7.mkdirSync(dir, { recursive: true });
+  const file = path7.join(dir, "refresh.lock");
+  const token = crypto3.randomBytes(8).toString("hex");
   const deadline = Date.now() + waitMs;
   let tookOver = false;
   for (; ; ) {
     try {
-      const fd = fs4.openSync(file, "wx");
-      fs4.writeSync(fd, JSON.stringify({ pid: process.pid, token }));
-      fs4.closeSync(fd);
+      const fd = fs7.openSync(file, "wx");
+      fs7.writeSync(fd, JSON.stringify({ pid: process.pid, token }));
+      fs7.closeSync(fd);
       return { file, token };
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
     }
-    const age = Date.now() - (fs4.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+    const age = Date.now() - (fs7.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
     if (age > LOCK_STALE_MS && !tookOver) {
       tookOver = true;
       try {
-        fs4.renameSync(file, `${file}.stale.${process.pid}`);
-        fs4.unlinkSync(`${file}.stale.${process.pid}`);
+        fs7.renameSync(file, `${file}.stale.${process.pid}`);
+        fs7.unlinkSync(`${file}.stale.${process.pid}`);
       } catch {
       }
       continue;
@@ -8100,14 +8357,14 @@ function acquire(dir, waitMs) {
 }
 function release({ file, token }) {
   try {
-    if (JSON.parse(fs4.readFileSync(file, "utf8")).token === token) fs4.unlinkSync(file);
+    if (JSON.parse(fs7.readFileSync(file, "utf8")).token === token) fs7.unlinkSync(file);
   } catch {
   }
 }
 function context(root, run, claudeDir) {
   let buf = Buffer.alloc(0);
   try {
-    buf = fs4.readFileSync(path4.join(runDir(root, run.id), "events.jsonl"));
+    buf = fs7.readFileSync(path7.join(runDir(root, run.id), "events.jsonl"));
   } catch {
   }
   const sessions = /* @__PURE__ */ new Map();
@@ -8145,13 +8402,13 @@ function context(root, run, claudeDir) {
     for (const w of windows) if (w.start <= t && t <= w.end && (!best || w.start >= best.start)) best = w;
     return best ? best.stage : "unattributed";
   };
-  const projects = path4.join(claudeDir, "projects");
+  const projects = path7.join(claudeDir, "projects");
   let dirs = [];
   try {
-    dirs = fs4.readdirSync(projects).sort();
+    dirs = fs7.readdirSync(projects).sort();
   } catch {
   }
-  const find = (rel) => dirs.map((d) => path4.join(projects, d, rel)).find((p) => fs4.statSync(p, { throwIfNoEntry: false })?.isFile()) ?? null;
+  const find = (rel) => dirs.map((d) => path7.join(projects, d, rel)).find((p) => fs7.statSync(p, { throwIfNoEntry: false })?.isFile()) ?? null;
   const files = [];
   const sessionsMissing = [];
   const agentsMissing = [];
@@ -8162,7 +8419,7 @@ function context(root, run, claudeDir) {
   }
   for (const id of [...agents.keys()].sort()) {
     const a = agents.get(id);
-    const p = a.session && find(path4.join(a.session, "subagents", `agent-${id}.jsonl`));
+    const p = a.session && find(path7.join(a.session, "subagents", `agent-${id}.jsonl`));
     if (p) files.push({ path: p, kind: "agent", session: a.session, agent_id: id });
     else agentsMissing.push(id);
   }
@@ -8191,7 +8448,7 @@ function context(root, run, claudeDir) {
 }
 function loadState(root, id) {
   try {
-    const st = JSON.parse(fs4.readFileSync(at(root, id, "state.json"), "utf8"));
+    const st = JSON.parse(fs7.readFileSync(at(root, id, "state.json"), "utf8"));
     if (st.version !== 1 || !isMap2(st.files) || size(at(root, id, "records.jsonl")) !== st.records_bytes) return null;
     return st;
   } catch {
@@ -8200,13 +8457,13 @@ function loadState(root, id) {
 }
 function headOf(file, offset) {
   if (!offset) return null;
-  const fd = fs4.openSync(file, "r");
+  const fd = fs7.openSync(file, "r");
   try {
     const buf = Buffer.alloc(Math.min(offset, 256));
-    const n = fs4.readSync(fd, buf, 0, buf.length, 0);
+    const n = fs7.readSync(fd, buf, 0, buf.length, 0);
     return sha1(buf.subarray(0, n));
   } finally {
-    fs4.closeSync(fd);
+    fs7.closeSync(fd);
   }
 }
 function unchanged(root, run, ctx) {
@@ -8223,20 +8480,20 @@ function unchanged(root, run, ctx) {
 }
 var vanished = (st, ctx) => Object.keys(st.files).filter((p) => !ctx.files.some((f) => f.path === p));
 function readFile(f, prev, ctx, recs) {
-  const fd = fs4.openSync(f.path, "r");
+  const fd = fs7.openSync(f.path, "r");
   let buf;
   let total;
   const from = prev?.offset ?? 0;
   try {
-    total = fs4.fstatSync(fd).size;
+    total = fs7.fstatSync(fd).size;
     buf = Buffer.alloc(Math.max(0, total - from));
     for (let got = 0; got < buf.length; ) {
-      const n = fs4.readSync(fd, buf, got, buf.length - got, from + got);
+      const n = fs7.readSync(fd, buf, got, buf.length - got, from + got);
       if (!n) break;
       got += n;
     }
   } finally {
-    fs4.closeSync(fd);
+    fs7.closeSync(fd);
   }
   const agent = f.kind === "agent" ? ctx.agents.get(f.agent_id) : null;
   const windowEnd = ctx.sessions.get(f.session);
@@ -8358,7 +8615,7 @@ function refreshLocked(root, run, ctx, force) {
   if (rebuild) st = null;
   const map = new Map(st ? readRecords(root, id).map((r) => [r.id, r]) : []);
   const files = {};
-  let bytes = 0;
+  let bytes2 = 0;
   let added = 0;
   for (const f of ctx.files) {
     const prev = st?.files[f.path];
@@ -8368,7 +8625,7 @@ function refreshLocked(root, run, ctx, force) {
     }
     const r = readFile(f, prev, ctx, map);
     files[f.path] = r.entry;
-    bytes += r.bytes;
+    bytes2 += r.bytes;
     added += r.added;
   }
   const missing = st ? vanished(st, ctx) : [];
@@ -8381,7 +8638,7 @@ function refreshLocked(root, run, ctx, force) {
     old = readSummary(root, id);
   } catch {
   }
-  const result = (status, s, reason) => ({ status, ...reason && { reason }, run: id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: bytes, added });
+  const result = (status, s, reason) => ({ status, ...reason && { reason }, run: id, messages: s.messages, coverage: s.coverage, usd: s.usd, bytes_read: bytes2, added });
   if (old && !force && rebuild && (summary.messages < old.messages || summary.transcripts < old.transcripts)) return result("kept", old, "downgrade");
   const recText = recs.map((r) => JSON.stringify(r) + "\n").join("");
   let wrote = false;
@@ -8401,7 +8658,7 @@ function refreshLocked(root, run, ctx, force) {
   return wrote ? result("updated", summary) : missing.length ? result("kept", summary, "missing_transcript") : result("unchanged", summary);
 }
 function refreshCost(root, runId, opts = {}) {
-  const { claudeDir = process.env.CLAUDE_CONFIG_DIR || path4.join(os.homedir(), ".claude"), force = false, waitMs = 0 } = opts;
+  const { claudeDir = process.env.CLAUDE_CONFIG_DIR || path7.join(os2.homedir(), ".claude"), force = false, waitMs = 0 } = opts;
   const run = loadRun(root, runId);
   const ctx = context(root, run, claudeDir);
   if (!force) {
@@ -8418,14 +8675,14 @@ function refreshCost(root, runId, opts = {}) {
 }
 
 // core/factoryctl/lib/ledger.mjs
-import fs5 from "node:fs";
-import path5 from "node:path";
+import fs8 from "node:fs";
+import path8 from "node:path";
 var SETTLED = ["done", "blocked", "failed"];
 var r63 = (x) => Math.round(x * 1e6) / 1e6;
-var ledgerPath = (root) => path5.join(root, ".factory", "ledger.jsonl");
+var ledgerPath = (root) => path8.join(root, ".factory", "ledger.jsonl");
 function rawLedger(root) {
   try {
-    return fs5.readFileSync(ledgerPath(root), "utf8");
+    return fs8.readFileSync(ledgerPath(root), "utf8");
   } catch (e) {
     if (e.code === "ENOENT") return "";
     throw e;
@@ -8448,8 +8705,8 @@ function readLedger(root) {
 }
 function append(root, line) {
   const text2 = rawLedger(root);
-  fs5.mkdirSync(path5.dirname(ledgerPath(root)), { recursive: true });
-  fs5.appendFileSync(ledgerPath(root), `${text2 && !text2.endsWith("\n") ? "\n" : ""}${JSON.stringify(line)}
+  fs8.mkdirSync(path8.dirname(ledgerPath(root)), { recursive: true });
+  fs8.appendFileSync(ledgerPath(root), `${text2 && !text2.endsWith("\n") ? "\n" : ""}${JSON.stringify(line)}
 `);
 }
 var usdMap = (groups) => Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.usd]));
@@ -8563,13 +8820,13 @@ function reportData(root, { since = null, reprice = false } = {}) {
 }
 
 // core/factoryctl/lib/quality.mjs
-import fs7 from "node:fs";
-import path7 from "node:path";
+import fs10 from "node:fs";
+import path10 from "node:path";
 
 // core/factoryctl/lib/sandbox.mjs
-import fs6 from "node:fs";
-import path6 from "node:path";
-import crypto3 from "node:crypto";
+import fs9 from "node:fs";
+import path9 from "node:path";
+import crypto4 from "node:crypto";
 import { spawnSync as spawnSync2 } from "node:child_process";
 var LOCKFILES = [
   "package-lock.json",
@@ -8597,27 +8854,27 @@ function executionMode(cfg) {
   if (cfg.execution.mode === "auto") return "host";
   return "unavailable";
 }
-var repoName = (root) => `${slugify(path6.basename(root), 30)}-${crypto3.createHash("sha256").update(root).digest("hex").slice(0, 6)}`;
+var repoName = (root) => `${slugify(path9.basename(root), 30)}-${crypto4.createHash("sha256").update(root).digest("hex").slice(0, 6)}`;
 function hashFiles(files) {
-  const h = crypto3.createHash("sha256");
-  for (const f of files) if (fs6.existsSync(f)) h.update(path6.basename(f)).update(fs6.readFileSync(f));
+  const h = crypto4.createHash("sha256");
+  for (const f of files) if (fs9.existsSync(f)) h.update(path9.basename(f)).update(fs9.readFileSync(f));
   return h.digest("hex").slice(0, 12);
 }
-var dockerfile = (root) => path6.join(root, ".factory", "sandbox", "Dockerfile");
-var composeFile = (root) => path6.join(root, ".factory", "sandbox", "compose.yaml");
-var depsHash = (workdir) => hashFiles(LOCKFILES.map((f) => path6.join(workdir, f)));
-var imageTag = (root, workdir) => `factory/${repoName(root)}:${hashFiles([dockerfile(root), ...LOCKFILES.map((f) => path6.join(workdir, f))])}`;
+var dockerfile = (root) => path9.join(root, ".factory", "sandbox", "Dockerfile");
+var composeFile = (root) => path9.join(root, ".factory", "sandbox", "compose.yaml");
+var depsHash = (workdir) => hashFiles(LOCKFILES.map((f) => path9.join(workdir, f)));
+var imageTag = (root, workdir) => `factory/${repoName(root)}:${hashFiles([dockerfile(root), ...LOCKFILES.map((f) => path9.join(workdir, f))])}`;
 function logged(cmd, args, { log, cwd, timeoutMs, echo = true, env }) {
-  if (log) fs6.mkdirSync(path6.dirname(log), { recursive: true });
-  const fd = log ? fs6.openSync(log, "a") : null;
-  if (fd) fs6.writeSync(fd, `
+  if (log) fs9.mkdirSync(path9.dirname(log), { recursive: true });
+  const fd = log ? fs9.openSync(log, "a") : null;
+  if (fd) fs9.writeSync(fd, `
 $ ${[cmd, ...args].join(" ")}
 `);
   const res = spawnSync2(cmd, args, { cwd, env, encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
   const output = `${res.stdout || ""}${res.stderr || ""}`;
   if (fd) {
-    fs6.writeSync(fd, output);
-    fs6.closeSync(fd);
+    fs9.writeSync(fd, output);
+    fs9.closeSync(fd);
   }
   if (echo && output) process.stdout.write(output.length > 2e4 ? `\u2026(truncated, full log: ${log})
 ${output.slice(-2e4)}` : output);
@@ -8625,10 +8882,10 @@ ${output.slice(-2e4)}` : output);
   return { code: timedOut ? 124 : res.status ?? 1, output, timedOut };
 }
 function buildImage(root, workdir, { log } = {}) {
-  if (!fs6.existsSync(dockerfile(root))) throw new FactoryError(`missing ${dockerfile(root)}; run /factory:init`, 2);
+  if (!fs9.existsSync(dockerfile(root))) throw new FactoryError(`missing ${dockerfile(root)}; run /factory:init`, 2);
   const tag = imageTag(root, workdir);
   if (spawnSync2("docker", ["image", "inspect", tag], { stdio: "ignore" }).status === 0) return { tag, cached: true };
-  const res = logged("docker", ["build", "-t", tag, "--label", `factory.repo=${repoName(root)}`, "-f", dockerfile(root), path6.dirname(dockerfile(root))], { log, echo: false });
+  const res = logged("docker", ["build", "-t", tag, "--label", `factory.repo=${repoName(root)}`, "-f", dockerfile(root), path9.dirname(dockerfile(root))], { log, echo: false });
   if (res.code !== 0) throw new FactoryError(`sandbox image build failed:
 ${res.output.slice(-4e3)}`, 2);
   return { tag, cached: false };
@@ -8660,8 +8917,8 @@ function dockerArgs(root, cfg, workdir, { network, runId, name }) {
 function installDeps(root, cfg, workdir, { log, runId, force = false } = {}) {
   if (!cfg.sandbox.deps_command) return { skipped: true };
   const { tag } = buildImage(root, workdir, { log });
-  const marker = path6.join(root, ".factory", "cache", `deps-${depsHash(workdir)}`);
-  if (!force && fs6.existsSync(marker)) return { cached: true };
+  const marker = path9.join(root, ".factory", "cache", `deps-${depsHash(workdir)}`);
+  if (!force && fs9.existsSync(marker)) return { cached: true };
   const name = `factory-deps-${process.pid}-${Date.now()}`;
   const res = logged(
     "docker",
@@ -8670,12 +8927,13 @@ function installDeps(root, cfg, workdir, { log, runId, force = false } = {}) {
   );
   if (res.code !== 0) throw new FactoryError(`dependency install failed:
 ${res.output.slice(-4e3)}`, 2);
-  fs6.mkdirSync(path6.dirname(marker), { recursive: true });
-  fs6.writeFileSync(marker, (/* @__PURE__ */ new Date()).toISOString());
+  ignoreRuntime(root, "cache");
+  fs9.mkdirSync(path9.dirname(marker), { recursive: true });
+  fs9.writeFileSync(marker, (/* @__PURE__ */ new Date()).toISOString());
   return { cached: false };
 }
 function execute(root, cfg, command, { workdir, mode, runId, logName = "exec", echo = true }) {
-  const log = runId ? path6.join(root, ".factory", "runs", runId, "logs", `${logName}.log`) : null;
+  const log = runId ? path9.join(root, ".factory", "runs", runId, "logs", `${logName}.log`) : null;
   const timeoutMs = cfg.limits.run_timeout_min * 6e4;
   const started = Date.now();
   if (runId) addEvent(root, runId, "sandbox.start", { command, mode, log: logName });
@@ -8687,7 +8945,7 @@ function execute(root, cfg, command, { workdir, mode, runId, logName = "exec", e
     installDeps(root, cfg, workdir, { log, runId });
     const name = `factory-run-${process.pid}-${Date.now()}`;
     const online = cfg.execution.network_during_tests === true;
-    if (fs6.existsSync(composeFile(root))) {
+    if (fs9.existsSync(composeFile(root))) {
       res = logged(
         "docker",
         [
@@ -8735,12 +8993,14 @@ function clean(root, keep = 3) {
 var isTestFile = (file, cfg) => matchAny(file, cfg.paths.tests);
 
 // core/factoryctl/lib/quality.mjs
-var workdirOf = (root, run) => run?.worktree && fs7.existsSync(run.worktree) ? run.worktree : root;
+var workdirOf = (root, run) => run?.worktree && fs10.existsSync(run.worktree) ? run.worktree : root;
 function verdictLine(r) {
   const list = (a) => a.length ? a.join(",") : "none";
   return `FACTORY_GATES: level=${r.level} status=${r.status} passed=${r.passed.length} failed=${r.failed.length} failing=${list(r.failed)} skipped=${list(r.skipped)} misconfigured=${list(r.misconfigured)} exec=${r.exec}`;
 }
 function runGates(root, level, run = null, { echo = true } = {}) {
+  const detached = !!run && isFinished(run) && changedPolicy(root, run).length > 0;
+  if (run && !detached) checkPolicy(root, run);
   const cfg = loadConfig(root);
   if (!["fast", "full", "deep"].includes(level)) throw new FactoryError("level must be fast, full or deep");
   const workdir = workdirOf(root, run);
@@ -8770,11 +9030,12 @@ function runGates(root, level, run = null, { echo = true } = {}) {
   if (!result.passed.length && !result.failed.length && !result.misconfigured.length) result.misconfigured.push("no-gates");
   result.status = result.misconfigured.length ? "MISCONFIGURED" : result.failed.length ? "RED" : "GREEN";
   result.line = verdictLine(result);
-  if (run) {
-    const dir = path7.join(runDir(root, run.id), "gates");
-    const n = fs7.existsSync(dir) ? fs7.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
+  if (run && !detached) {
+    reloadForEvidence(root, run);
+    const dir = path10.join(runDir(root, run.id), "gates");
+    const n = fs10.existsSync(dir) ? fs10.readdirSync(dir).filter((f) => f.startsWith(`${level}-`)).length + 1 : 1;
     const during = run.stages.find((s) => s.status === "running")?.id;
-    writeJson(path7.join(dir, `${level}-${n}.json`), { ...result, stage: during, slice: run.slice });
+    writeJson(path10.join(dir, `${level}-${n}.json`), { ...result, stage: during, slice: run.slice });
     addEvent(root, run.id, "gates.result", { line: result.line, status: result.status }, { stage: during });
     if (level !== "fast") run.gate = { status: result.status, level, line: result.line, tree: fingerprint(root, run) };
     saveRun(root, run);
@@ -8792,12 +9053,14 @@ function runGates(root, level, run = null, { echo = true } = {}) {
   return result;
 }
 function revertCheck(root, run) {
+  checkPolicy(root, run);
   const cfg = loadConfig(root);
   if (!run.worktree) throw new FactoryError("this run has no worktree yet");
   const changed = changedFiles(root, run);
-  const tests = changed.filter((f) => isTestFile(f, cfg) && fs7.existsSync(path7.join(run.worktree, f)));
+  const tests = changed.filter((f) => isTestFile(f, cfg) && fs10.existsSync(path10.join(run.worktree, f)));
   const code = changed.filter((f) => !isTestFile(f, cfg));
   const done = (result, detail2) => {
+    reloadForEvidence(root, run);
     run.revert_check = { result, detail: detail2, tests, ts: now(), tree: fingerprint(root, run) };
     saveRun(root, run);
     addEvent(root, run.id, "revert_check", run.revert_check);
@@ -8807,13 +9070,14 @@ function revertCheck(root, run) {
   const command = cfg.gates.commands?.test;
   const mode = executionMode(cfg);
   if (!command || mode === "unavailable") return done("MISCONFIGURED", "no test command or Docker unavailable");
-  const scratch = path7.join(root, ".factory", "worktrees", `${run.id}-revert`);
+  const scratch = path10.join(root, ".factory", "worktrees", `${run.id}-revert`);
   git(root, ["worktree", "remove", "--force", scratch], { allowFail: true });
+  ignoreRuntime(root, "worktrees");
   git(root, ["worktree", "add", "--detach", scratch, run.base]);
   try {
     for (const f of tests) {
-      fs7.mkdirSync(path7.dirname(path7.join(scratch, f)), { recursive: true });
-      fs7.copyFileSync(path7.join(run.worktree, f), path7.join(scratch, f));
+      fs10.mkdirSync(path10.dirname(path10.join(scratch, f)), { recursive: true });
+      fs10.copyFileSync(path10.join(run.worktree, f), path10.join(scratch, f));
     }
     const res = execute(root, cfg, command, { workdir: scratch, mode, runId: run.id, logName: "revert-check", echo: false });
     if (res.code === 126 || res.code === 127) return done("MISCONFIGURED", `test command exited ${res.code}`);
@@ -8823,6 +9087,8 @@ function revertCheck(root, run) {
   }
 }
 function recordVerdict(root, run, stageId, verdict, findings) {
+  reloadForEvidence(root, run);
+  refuseOvertakenReview(run, stageId);
   const stage = run.stages.find((s) => s.id === stageId);
   if (!stage) throw new FactoryError(`unknown stage ${stageId}`);
   if (!["ACCEPT", "REJECT"].includes(verdict)) throw new FactoryError("verdict must be ACCEPT or REJECT");
@@ -8835,25 +9101,32 @@ function recordVerdict(root, run, stageId, verdict, findings) {
       throw new FactoryError("cannot ACCEPT: files changed after the gates or the revert-check; run both again", 2);
   }
   stage.verdict = { verdict, findings, ts: now(), tree };
-  writeJson(path7.join(runDir(root, run.id), `${stageId}.json`), stage.verdict);
+  writeJson(path10.join(runDir(root, run.id), `${stageId}.json`), stage.verdict);
   saveRun(root, run);
   addEvent(root, run.id, "verdict", { verdict, findings, slice: run.slice }, { stage: stageId });
   return stage.verdict;
 }
 
 // core/factoryctl/lib/claim.mjs
-import fs8 from "node:fs";
-import path8 from "node:path";
+import fs11 from "node:fs";
+import path11 from "node:path";
 function addAdr(root, run, worktree) {
-  const adr = path8.join(runDir(root, run.id), "arch", "ADR.md");
-  if (!run.arch_needed || !fs8.existsSync(adr)) return;
-  const dir = path8.join(worktree, "docs", "factory", "decisions");
-  fs8.mkdirSync(dir, { recursive: true });
-  const taken = fs8.readdirSync(dir).map((f) => Number(f.match(/^ADR-(\d+)/)?.[1] || 0));
-  const n = String(Math.max(0, ...taken) + 1).padStart(4, "0");
-  const rel = path8.join("docs", "factory", "decisions", `ADR-${n}-${slugify(run.task)}.md`);
+  const adr = path11.join(runDir(root, run.id), "arch", "ADR.md");
+  if (!run.arch_needed || !fs11.existsSync(adr)) return false;
+  const local = modeOf(root) === "private";
+  const folder = decisionsRel(root);
+  const dir = path11.join(local ? root : worktree, folder);
+  fs11.mkdirSync(dir, { recursive: true });
+  let id = run.id;
+  let name = `ADR-${run.id}.md`;
+  if (isLegacy(root)) {
+    const taken = fs11.readdirSync(dir).map((f) => Number(f.match(/^ADR-(\d+)/)?.[1] || 0));
+    id = String(Math.max(0, ...taken) + 1).padStart(4, "0");
+    name = `ADR-${id}-${slugify(run.task)}.md`;
+  }
+  const rel = path11.join(folder, name);
   const gate = readGate(root, run.id, "architect");
-  let text2 = fs8.readFileSync(adr, "utf8");
+  let text2 = fs11.readFileSync(adr, "utf8");
   if (gate?.status === "approved") {
     const status = `## Status
 
@@ -8862,18 +9135,24 @@ Accepted: approved by a human on ${gate.decided.slice(0, 10)}.
 `;
     text2 = text2.replace(/^## Status[ \t]*\n[\s\S]*?(?=^## |(?![\s\S]))/m, () => status);
   }
-  fs8.writeFileSync(path8.join(worktree, rel), text2);
-  git(worktree, ["add", rel]);
-  git(worktree, ["commit", "-m", `docs: record architecture decision ADR-${n}`]);
+  fs11.writeFileSync(path11.join(dir, name), text2);
+  if (local) {
+    run.adr = path11.join(dir, name);
+    return false;
+  }
+  git(worktree, ["add", "-f", rel]);
+  git(worktree, ["commit", "-m", `docs: record architecture decision ADR-${id}`]);
   run.adr = rel;
+  return true;
 }
 function claim(root, run) {
-  if (run.worktree && fs8.existsSync(run.worktree)) return run;
+  if (run.worktree && fs11.existsSync(run.worktree)) return run;
   if (!run.base) throw new FactoryError("the repository needs at least one commit");
   const branch = run.issue ? `factory/${run.issue}` : `factory/${run.id}`;
-  const worktree = path8.join(root, ".factory", "worktrees", run.id);
+  const worktree = path11.join(root, ".factory", "worktrees", run.id);
   if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { allowFail: true }))
     throw new FactoryError(`branch ${branch} already exists; another run claimed this work`, 3);
+  ignoreRuntime(root, "worktrees");
   git(root, ["worktree", "add", "-b", branch, worktree, run.base]);
   const remote = (git(root, ["remote"], { allowFail: true }) || "").split("\n").includes("origin");
   if (run.issue) {
@@ -8885,15 +9164,15 @@ function claim(root, run) {
     }
     run.base = git(worktree, ["rev-parse", "HEAD"]);
   }
-  addAdr(root, run, worktree);
-  if (run.adr) run.base = git(worktree, ["rev-parse", "HEAD"]);
+  if (addAdr(root, run, worktree)) run.base = git(worktree, ["rev-parse", "HEAD"]);
   run.branch = branch;
   run.worktree = worktree;
   saveRun(root, run);
   addEvent(root, run.id, "claimed", { branch, worktree });
   return run;
 }
-function revisePr(root, number, { unattended = false } = {}) {
+function revisePr(root, number, { unattended = false, beforeCreate = () => {
+} } = {}) {
   const res = sh("gh", ["pr", "view", String(number), "--json", "url,title,body,headRefName,baseRefName,isCrossRepository"], { cwd: root });
   if (res.status !== 0) throw new FactoryError(`cannot read PR ${number}: ${res.stderr?.trim() || res.error?.message}`);
   const pr = JSON.parse(res.stdout);
@@ -8902,9 +9181,11 @@ function revisePr(root, number, { unattended = false } = {}) {
   let run = listRuns(root).find((r) => r.pr === pr.url);
   if (run) setCurrent(root, run.id);
   else {
+    beforeCreate();
     run = newRun(root, { task: pr.title, unattended });
     git(root, ["fetch", "origin", pr.baseRefName, pr.headRefName]);
-    const worktree = path8.join(root, ".factory", "worktrees", run.id);
+    const worktree = path11.join(root, ".factory", "worktrees", run.id);
+    ignoreRuntime(root, "worktrees");
     git(root, ["worktree", "add", "-B", pr.headRefName, worktree, `origin/${pr.headRefName}`]);
     Object.assign(run, {
       pr: pr.url,
@@ -8914,7 +9195,7 @@ function revisePr(root, number, { unattended = false } = {}) {
     });
     for (const stage of run.stages) if (!stage.trigger) stage.status = "ok";
     const spec = pr.body?.match(/<!-- factory-spec:begin -->([\s\S]*?)<!-- factory-spec:end -->/)?.[1];
-    if (spec) writeFile(path8.join(runDir(root, run.id), "spec", "SPEC.md"), spec.trim() + "\n");
+    if (spec) writeFile(path11.join(runDir(root, run.id), "spec", "SPEC.md"), spec.trim() + "\n");
     saveRun(root, run);
     addEvent(root, run.id, "run.adopted", { pr: pr.url });
   }
@@ -8923,31 +9204,31 @@ function revisePr(root, number, { unattended = false } = {}) {
 function reviseLocal(root, id) {
   const run = loadRun(root, id);
   if (!run.pr?.startsWith("local:")) throw new FactoryError("this run has no local branch to revise; use revise --pr <number>");
-  if (!run.worktree || !fs8.existsSync(run.worktree)) throw new FactoryError(`the worktree for ${id} is gone`);
+  if (!run.worktree || !fs11.existsSync(run.worktree)) throw new FactoryError(`the worktree for ${id} is gone`);
   setCurrent(root, run.id);
   return trigger(root, run, "changes_requested");
 }
 
 // core/factoryctl/lib/hook.mjs
-import fs10 from "node:fs";
-import path10 from "node:path";
+import fs13 from "node:fs";
+import path13 from "node:path";
 
 // core/factoryctl/lib/attribution.mjs
-import fs9 from "node:fs";
-import path9 from "node:path";
-var ID = "[\\w.-]+";
-var MARKER = new RegExp(`FACTORY_RUN=(${ID})`);
-var RUN_FLAG = new RegExp(`--run[ =](${ID})`);
-var WORKTREE = new RegExp(`\\.factory/worktrees/(${ID}?)(?:-revert)?(?:/|$)`);
+import fs12 from "node:fs";
+import path12 from "node:path";
+var ID2 = "[\\w.-]+";
+var MARKER = new RegExp(`FACTORY_RUN=(${ID2})`);
+var RUN_FLAG = new RegExp(`--run[ =](${ID2})`);
+var WORKTREE = new RegExp(`\\.factory/worktrees/(${ID2}?)(?:-revert)?(?:/|$)`);
 var filesOf = (root) => ({
-  spawns: path9.join(root, ".factory", "spawns.jsonl"),
-  agents: path9.join(root, ".factory", "agents.jsonl")
+  spawns: path12.join(root, ".factory", "spawns.jsonl"),
+  agents: path12.join(root, ".factory", "agents.jsonl")
 });
 var bare = (type) => typeof type === "string" && type ? type.split(":").pop() : null;
-var exists = (root, id) => !!id && fs9.existsSync(path9.join(root, ".factory", "runs", id, "run.json"));
+var exists = (root, id) => !!id && fs12.existsSync(path12.join(root, ".factory", "runs", id, "run.json"));
 function lines(file) {
   try {
-    return fs9.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => {
+    return fs12.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => {
       try {
         return JSON.parse(l);
       } catch {
@@ -8959,8 +9240,8 @@ function lines(file) {
   }
 }
 function append2(file, obj) {
-  fs9.mkdirSync(path9.dirname(file), { recursive: true });
-  fs9.appendFileSync(file, JSON.stringify(obj) + "\n");
+  fs12.mkdirSync(path12.dirname(file), { recursive: true });
+  fs12.appendFileSync(file, JSON.stringify(obj) + "\n");
 }
 function runInPrompt(prompt) {
   if (typeof prompt !== "string") return null;
@@ -9005,8 +9286,8 @@ function runOfAgent(root, agentId) {
 }
 function runOfPath(root, p) {
   if (typeof p !== "string" || !p) return null;
-  const rel = path9.isAbsolute(p) ? path9.relative(root, p) : p;
-  const id = rel.split(path9.sep).join("/").match(WORKTREE)?.[1];
+  const rel = path12.isAbsolute(p) ? path12.relative(root, p) : p;
+  const id = rel.split(path12.sep).join("/").match(WORKTREE)?.[1];
   return exists(root, id) ? id : null;
 }
 function resolveRun(root, event, payload, parts) {
@@ -9031,17 +9312,130 @@ function resolveRun(root, event, payload, parts) {
 }
 
 // core/factoryctl/lib/hook.mjs
-var PROTECTED = ["docs/factory/CHARTER.md", ".factory/factory.yaml", ".factory/current"];
-var STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
+var PROTECTED = [...HUMAN_OWNED, ".factory/current"];
+var STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json|\/policy(\/|$))/;
 var HARMLESS_REDIRECT = /(?:\d|&)?>>?\s*(?:&\d|\/dev\/null)/g;
-function writesTo(segment, test) {
+var COPIER = /(^|\/)(cp|mv|install|ln|rsync)$/;
+var POLICY_NAMES = ["CHARTER.md", "factory.yaml", ".gitignore", "current"];
+var POLICY_FOLDER = /^(\.factory\/worktrees\/[^/]+\/)?(\.factory|docs(\/factory)?)$/;
+function copyTargets(segment, cwd) {
+  const words = segment.replace(/\d?>>?\s*\S+|<\s*\S+/g, " ").split(/\s+/).map((w) => w.replace(/["']/g, "").replace(/^\{\}$/, "*").replace(/^[\\({`$]+|[)}`&]+$/g, "")).filter(Boolean);
+  const at2 = words.findIndex((w) => COPIER.test(w));
+  if (at2 < 0) return [];
+  const verb = words[at2].match(COPIER)[2];
+  const sources = [];
+  let target;
+  for (let i = at2 + 1; i < words.length; i++) {
+    const flag = verb !== "rsync" && words[i].match(/^(?:--target-directory(?:=|$)|-[a-zA-Z]*?t)(.*)$/);
+    if (flag) target = flag[1] || words[++i];
+    else if (!words[i].startsWith("-")) sources.push(words[i]);
+  }
+  if (target === void 0) {
+    if (sources.length < 2) return [];
+    target = sources.pop();
+  }
+  const inside = cwd && path13.isAbsolute(target) ? path13.relative(cwd, target) : null;
+  const dest = path13.posix.normalize(inside === null || inside.startsWith("..") ? target : inside || ".").replace(/(.)\/+$/, "$1");
+  const out = [dest];
+  for (const source of sources.length ? sources : ["*"]) {
+    const name = /\/\.$/.test(source) ? "." : path13.posix.basename(source);
+    const glob = /[*?[]/.test(name);
+    if (glob || name === "." || (verb === "cp" || verb === "rsync") && source.endsWith("/")) {
+      const pattern = glob ? globToRegExp(name.replace(/\[[^\]]*\]/g, "?")) : null;
+      out.push(...POLICY_NAMES.filter((n) => !pattern || pattern.test(n)).map((n) => path13.posix.join(dest, n)));
+      continue;
+    }
+    const joined = path13.posix.join(dest, name);
+    out.push(joined);
+    if (POLICY_FOLDER.test(joined)) out.push(...[...POLICY_NAMES, "factory/CHARTER.md"].map((n) => path13.posix.join(joined, n)));
+  }
+  return out;
+}
+function writesTo(segment, test, cwd) {
   const s = segment.replace(HARMLESS_REDIRECT, " ");
   const redirected = [...s.matchAll(/>>?\s*["']?([^\s"'<>;&|()]+)/g)].map((m) => m[1]);
-  if (redirected.some(test)) return true;
+  if (redirected.some(test) || copyTargets(s, cwd).some(test)) return true;
   const words = s.split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, "")).filter(Boolean);
   if (/\b(tee|mv|rm|truncate|dd|writeFile\w*)\b/.test(s) || /\bsed\b.*\s(-i|--in-place)/.test(s)) return words.some(test);
-  if (/\bcp\b/.test(s)) return test(words.filter((w) => !w.startsWith("-") && !w.includes(">")).pop() || "");
   return false;
+}
+var WHOLE_FACTORY = /(^|\/)\.factory(\*|\/\.?\*+|\/\.)?$/;
+function removesFactory(segment) {
+  const words = segment.replace(HARMLESS_REDIRECT, " ").split(/\s+/).map((w) => w.replace(/["']/g, "").replace(/^[\\({`$]+|[)}`&]+$/g, "").replace(/\/+$/, "")).filter(Boolean);
+  const at2 = words.findIndex((w) => /(^|\/)(rm|mv)$/.test(w));
+  if (at2 < 0) return false;
+  const rest = words.slice(at2 + 1);
+  const moves = words[at2].endsWith("mv");
+  const into = moves ? rest.findIndex((w) => /^(-[a-zA-Z]*t|--target-directory)$/.test(w)) : -1;
+  const named = moves && rest.some((w) => /^(-[a-zA-Z]*t|--target-directory)/.test(w));
+  const args = rest.filter((w, i) => !w.startsWith("-") && !(into >= 0 && i === into + 1));
+  return (moves && !named ? args.slice(0, -1) : args).some((w) => WHOLE_FACTORY.test(w));
+}
+function cleansIgnored(segment) {
+  const rest = segment.match(/\bgit(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+clean\b(.*)$/)?.[1];
+  if (rest === void 0) return false;
+  const args = rest.split(/\s+/);
+  const end = args.indexOf("--");
+  return args.slice(0, end < 0 ? args.length : end).some((a) => /^["']?-[a-zA-Z]*[xX]/.test(a));
+}
+var IRREPLACEABLE = [
+  { path: ".factory" },
+  { path: ".factory/CHARTER.md" },
+  { path: ".factory/factory.yaml" },
+  { path: ".factory/.gitignore" },
+  { path: ".factory/current" },
+  { path: ".factory/decisions", tree: true },
+  { path: ".factory/sandbox" },
+  { path: ".factory/sandbox/Dockerfile" },
+  { path: ".factory/sandbox/compose.yaml" },
+  { path: "docs/factory" },
+  { path: "docs/factory/CHARTER.md" },
+  { path: "docs/factory/decisions", tree: true }
+];
+var REMOVER = /(^|\/)(rm|mv|rmdir|unlink|shred)$/;
+function braces(word) {
+  const group = word.match(/\{([^{}]*,[^{}]*)\}/);
+  if (!group) return [word];
+  return group[1].split(",").slice(0, 32).flatMap((part) => braces(word.slice(0, group.index) + part + word.slice(group.index + group[0].length)));
+}
+var segmentMatches = (pattern, name) => pattern === name || /[*?[]/.test(pattern) && (pattern.startsWith(".") || !name.startsWith(".")) && globToRegExp(pattern.replace(/\*+/g, "*").replace(/\[[^\]]*\]/g, "?")).test(name);
+function policySegments(word, cwd) {
+  const relative = cwd && path13.isAbsolute(word) ? path13.relative(cwd, word) : word;
+  const parts = path13.posix.normalize(relative.startsWith("..") ? word : relative || ".").split("/").filter((p) => p && p !== ".");
+  const at2 = parts.findIndex((p, i) => segmentMatches(p, ".factory") || p === "docs" && parts[i + 1] === "factory");
+  return at2 < 0 ? null : parts.slice(at2);
+}
+var reaches = (segments) => IRREPLACEABLE.some(({ path: entry, tree }) => {
+  const names = entry.split("/");
+  if (tree ? segments.length < names.length : segments.length !== names.length) return false;
+  if (segments.at(-1).endsWith(".factory-proposed")) return false;
+  return names.every((name, i) => segmentMatches(segments[i], name));
+});
+function removesPolicy(segment, cwd) {
+  const words = segment.replace(HARMLESS_REDIRECT, " ").split(/\s+/).map((w) => w.replace(/["']/g, "").replace(/^[\\(`$]+|[)`&]+$/g, "")).filter(Boolean);
+  const find = words.findIndex((w) => /(^|\/)find$/.test(w));
+  if (find >= 0 && words.some((w, i) => w === "-delete" || /^-(exec|ok)/.test(w) && REMOVER.test(words[i + 1] || ""))) {
+    const rest2 = words.slice(find + 1);
+    const end = rest2.findIndex((w) => /^[-!(]/.test(w) || w === "");
+    return rest2.slice(0, end < 0 ? rest2.length : end).flatMap(braces).some((root) => {
+      const segments = policySegments(root, cwd);
+      return segments !== null && IRREPLACEABLE.some(({ path: entry, tree }) => {
+        const names = entry.split("/");
+        return (tree || segments.length <= names.length) && segments.slice(0, names.length).every((s, i) => segmentMatches(s, names[i]));
+      });
+    });
+  }
+  const at2 = words.findIndex((w) => REMOVER.test(w));
+  if (at2 < 0) return false;
+  const rest = words.slice(at2 + 1);
+  const moves = words[at2].endsWith("mv");
+  const into = moves ? rest.findIndex((w) => /^(-[a-zA-Z]*t|--target-directory)$/.test(w)) : -1;
+  const named = moves && rest.some((w) => /^(-[a-zA-Z]*t|--target-directory)/.test(w));
+  const args = rest.filter((w, i) => !w.startsWith("-") && !(into >= 0 && i === into + 1));
+  return (moves && !named ? args.slice(0, -1) : args).flatMap(braces).some((word) => {
+    const segments = policySegments(word, cwd);
+    return segments !== null && reaches(segments);
+  });
 }
 var defaultBranches = (cwd) => {
   const head = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { allowFail: true });
@@ -9065,8 +9459,11 @@ function guardCommand(command, { cwd } = {}) {
     }
     if (/\bgit\b(\s+-C\s+\S+)?\s+merge\b(?!-)/.test(seg) && !/--abort/.test(seg) && defaultBranches(cwd).includes(current()))
       return "merging into the default branch is not allowed";
-    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)))) return "the charter and factory config are human-owned";
-    if (writesTo(seg, (w) => STATE_FILES.test(w))) return "run state is changed only through factoryctl";
+    if (removesFactory(seg)) return "deleting .factory would remove the factory policy and run data; only a human may do that";
+    if (cleansIgnored(seg)) return "git clean with -x or -X would delete ignored factory files; only a human may do that";
+    if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)), cwd)) return "the charter and factory config are human-owned";
+    if (writesTo(seg, (w) => STATE_FILES.test(w), cwd)) return "run state is changed only through factoryctl";
+    if (removesPolicy(seg, cwd)) return "that would delete or move factory policy or decision files, which may have no other copy; only a human may do that";
   }
   return null;
 }
@@ -9076,13 +9473,15 @@ function aiTrailer(command) {
 }
 function humanDecision(command) {
   if (!/factoryctl/.test(command)) return null;
-  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return "approve this gate";
-  if (/\brun\s+retry\b/.test(command)) return "want to retry this blocked run";
-  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(command)) return "allow changes to these protected paths";
+  const words = command.replace(/\s--run(=|\s+)[^\s;&|]+/g, "");
+  if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(words)) return "approve this gate";
+  if (/\brun\s+retry\b/.test(words)) return "want to retry this blocked run";
+  if (/\bpolicy\b[^;&|\n]*\baccept\b/.test(words)) return "accept the changed charter or config";
+  if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(words)) return "allow changes to these protected paths";
   return null;
 }
 function guardPath(file, root) {
-  const rel = path10.relative(root, path10.resolve(root, file));
+  const rel = path13.relative(root, path13.resolve(root, file));
   const inRepo = rel.replace(/^\.factory\/worktrees\/[^/]+\//, "");
   if (PROTECTED.includes(inRepo)) return "the charter and factory config are human-owned";
   if (STATE_FILES.test(rel)) return "run state is changed only through factoryctl";
@@ -9091,9 +9490,9 @@ function guardPath(file, root) {
 var clip = (s, n = 200) => s && s.length > n ? `${s.slice(0, n)}\u2026` : s;
 function agentModel(payload) {
   const { agent_transcript_path: own, transcript_path: session, agent_id: agent } = payload;
-  const file = own || session && agent && path10.join(session.replace(/\.jsonl$/, ""), "subagents", `agent-${agent}.jsonl`);
-  if (!file || !fs10.existsSync(file)) return void 0;
-  const lines3 = fs10.readFileSync(file, "utf8").split("\n");
+  const file = own || session && agent && path13.join(session.replace(/\.jsonl$/, ""), "subagents", `agent-${agent}.jsonl`);
+  if (!file || !fs13.existsSync(file)) return void 0;
+  const lines3 = fs13.readFileSync(file, "utf8").split("\n");
   for (let i = lines3.length - 1; i >= 0; i--) {
     if (!lines3[i].includes('"model":"claude-')) continue;
     try {
@@ -9105,11 +9504,11 @@ function agentModel(payload) {
   return void 0;
 }
 function handleHook(event, payload, harness = "claude") {
-  const cwd = payload.cwd && fs10.existsSync(payload.cwd) ? payload.cwd : payload.workspacePaths?.[0] || process.cwd();
+  const cwd = payload.cwd && fs13.existsSync(payload.cwd) ? payload.cwd : payload.workspacePaths?.[0] || process.cwd();
   const ag = harness === "antigravity";
   const allow = { stdout: ag ? "{}" : "", stderr: "", code: 0 };
   const root = repoRoot(cwd);
-  if (!fs10.existsSync(configPath(root))) return allow;
+  if (!guarded(root)) return allow;
   const tool = payload.tool_name || payload.toolCall?.name;
   const input = payload.tool_input || payload.toolCall?.args || {};
   const command = input.command || input.CommandLine;
@@ -9128,10 +9527,14 @@ function handleHook(event, payload, harness = "claude") {
     if (shell && command) reason = guardCommand(command, { cwd: input.Cwd || cwd });
     else if (/^(Edit|Write|NotebookEdit|edit_file|write_file)$/.test(tool) && file) reason = guardPath(file, root);
     if (!reason && shell && command) {
-      const cfg = loadConfig(root);
-      if (cfg.git?.ai_trailers !== "allow" && aiTrailer(command)) reason = "commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)";
-      const gateCommands = Object.values(cfg.gates.commands || {}).filter(Boolean);
-      if (cfg.execution.enforce && cfg.execution.mode !== "host" && !command.includes("factoryctl") && gateCommands.some((c) => command.trim().startsWith(c)))
+      let cfg = null;
+      try {
+        cfg = loadConfig(root);
+      } catch {
+      }
+      if (cfg?.git?.ai_trailers !== "allow" && aiTrailer(command)) reason = "commits and PR text are attributed to the human only: leave out the Claude trailer or footer (git.ai_trailers: allow changes this)";
+      const gateCommands = Object.values(cfg?.gates.commands || {}).filter(Boolean);
+      if (cfg?.execution.enforce && cfg.execution.mode !== "host" && !command.includes("factoryctl") && gateCommands.some((c) => command.trim().startsWith(c)))
         reason = "run tests in the sandbox: factoryctl sandbox exec -- <command>";
     }
     const decision = !reason && shell && command ? humanDecision(command) : null;
@@ -9154,47 +9557,56 @@ function handleHook(event, payload, harness = "claude") {
       { agent: payload.agent_type || void 0, agent_id: payload.agent_id || void 0, model: payload.modelName || (event === "SubagentStop" ? agentModel(payload) : void 0) }
     );
   }
+  if (event === "SessionStart" && !ag && isSetUp(root) && modeOf(root) === "private") {
+    let tier = "greenfield";
+    try {
+      ({ tier } = loadConfig(root));
+    } catch {
+    }
+    const context2 = { hookEventName: "SessionStart", additionalContext: agentsSection(root, tier, { absolute: true }) };
+    return { stdout: JSON.stringify({ hookSpecificOutput: context2 }), stderr: "", code: 0 };
+  }
   return allow;
 }
 
 // core/factoryctl/lib/init.mjs
 var import_yaml2 = __toESM(require_dist(), 1);
-import fs11 from "node:fs";
-import path11 from "node:path";
-var has = (root, f) => fs11.existsSync(path11.join(root, f));
-var read = (root, f) => has(root, f) ? fs11.readFileSync(path11.join(root, f), "utf8") : "";
+import fs14 from "node:fs";
+import path14 from "node:path";
+var has2 = (root, f) => fs14.existsSync(path14.join(root, f));
+var read = (root, f) => has2(root, f) ? fs14.readFileSync(path14.join(root, f), "utf8") : "";
 var LABELS = ["triage", "ready-to-implement", "ready-to-spec", "needs-info", "in-progress", "awaiting-review"];
 function nodeProfile(root) {
-  const pkg = readJson(path11.join(root, "package.json"), {});
+  const pkg = readJson(path14.join(root, "package.json"), {});
   const s = pkg.scripts || {};
-  const pm = has(root, "pnpm-lock.yaml") ? "pnpm" : has(root, "yarn.lock") ? "yarn" : "npm";
+  const pm = has2(root, "pnpm-lock.yaml") ? "pnpm" : has2(root, "yarn.lock") ? "yarn" : "npm";
   const run = (name) => s[name] ? `${pm} run ${name}` : "";
-  const install = pm === "npm" ? has(root, "package-lock.json") ? "npm ci" : "npm install --no-package-lock" : `corepack enable && ${pm} install --frozen-lockfile`;
+  const install = pm === "npm" ? has2(root, "package-lock.json") ? "npm ci" : "npm install --no-package-lock" : `corepack enable && ${pm} install --frozen-lockfile`;
   const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).length;
   return {
     stack: "node",
     package_manager: pm,
     commands: {
-      types: run("typecheck") || run("types") || (has(root, "tsconfig.json") ? "npx --no-install tsc --noEmit" : ""),
+      types: run("typecheck") || run("types") || (has2(root, "tsconfig.json") ? "npx --no-install tsc --noEmit" : ""),
       lint: run("lint"),
       test: s.test ? `${pm} test` : "",
       build: run("build"),
-      audit: has(root, "package-lock.json") ? "npm audit --audit-level=high" : ""
+      audit: has2(root, "package-lock.json") ? "npm audit --audit-level=high" : ""
     },
     sandbox: { deps_command: deps ? install : "", cache_paths: deps ? ["/workspace/node_modules", "/root/.npm"] : [], env: {} }
   };
 }
 function pythonProfile(root) {
   const text2 = read(root, "pyproject.toml") + read(root, "requirements.txt") + read(root, "requirements-dev.txt");
-  const reqs = ["requirements.txt", "requirements-dev.txt"].filter((f) => has(root, f)).map((f) => `-r ${f}`);
-  const what = reqs.length ? reqs.join(" ") : has(root, "pyproject.toml") ? "." : "";
+  const reqs = ["requirements.txt", "requirements-dev.txt"].filter((f) => has2(root, f)).map((f) => `-r ${f}`);
+  const what = reqs.length ? reqs.join(" ") : has2(root, "pyproject.toml") ? "." : "";
   return {
     stack: "python",
     package_manager: "pip",
     commands: {
       types: /\bmypy\b/.test(text2) ? "mypy ." : /\bpyright\b/.test(text2) ? "pyright" : "",
       lint: /\bruff\b/.test(text2) ? "ruff check ." : /\bflake8\b/.test(text2) ? "flake8" : "",
-      test: /\bpytest\b/.test(text2) || has(root, "pytest.ini") ? "pytest -q" : "python -m unittest -q",
+      test: /\bpytest\b/.test(text2) || has2(root, "pytest.ini") ? "pytest -q" : "python -m unittest -q",
       build: "",
       audit: ""
     },
@@ -9219,8 +9631,8 @@ var PROFILES = {
     sandbox: { deps_command: "cargo fetch", cache_paths: ["/usr/local/cargo/registry", "/workspace/target"], env: {} }
   }),
   java: (root) => {
-    const maven = has(root, "pom.xml");
-    const gradle = has(root, "gradlew") ? "./gradlew" : "gradle";
+    const maven = has2(root, "pom.xml");
+    const gradle = has2(root, "gradlew") ? "./gradlew" : "gradle";
     return {
       stack: "java",
       package_manager: maven ? "maven" : "gradle",
@@ -9235,13 +9647,13 @@ var PROFILES = {
 };
 function scan(root) {
   let profile;
-  if (has(root, "package.json")) profile = nodeProfile(root);
-  else if (has(root, "pyproject.toml") || has(root, "requirements.txt") || has(root, "setup.py")) profile = pythonProfile(root);
-  else if (has(root, "go.mod")) profile = PROFILES.go();
-  else if (has(root, "Cargo.toml")) profile = PROFILES.rust();
-  else if (["pom.xml", "build.gradle", "build.gradle.kts"].some((f) => has(root, f))) profile = PROFILES.java(root);
-  else profile = { stack: "generic", package_manager: null, commands: { types: "", lint: "", test: has(root, "Makefile") ? "make test" : "", build: "", audit: "" }, sandbox: { deps_command: "", cache_paths: [], env: {} } };
-  const workflows = path11.join(root, ".github", "workflows");
+  if (has2(root, "package.json")) profile = nodeProfile(root);
+  else if (has2(root, "pyproject.toml") || has2(root, "requirements.txt") || has2(root, "setup.py")) profile = pythonProfile(root);
+  else if (has2(root, "go.mod")) profile = PROFILES.go();
+  else if (has2(root, "Cargo.toml")) profile = PROFILES.rust();
+  else if (["pom.xml", "build.gradle", "build.gradle.kts"].some((f) => has2(root, f))) profile = PROFILES.java(root);
+  else profile = { stack: "generic", package_manager: null, commands: { types: "", lint: "", test: has2(root, "Makefile") ? "make test" : "", build: "", audit: "" }, sandbox: { deps_command: "", cache_paths: [], env: {} } };
+  const workflows = path14.join(root, ".github", "workflows");
   const required = ["types", "test"].filter((g) => profile.commands[g]);
   return {
     ...profile,
@@ -9251,28 +9663,28 @@ function scan(root) {
     remote: git(root, ["remote", "get-url", "origin"], { allowFail: true }),
     gh_authenticated: sh("gh", ["auth", "status"], { timeout: 15e3 }).status === 0,
     docker_available: dockerAvailable(),
-    ci_files: fs11.existsSync(workflows) ? fs11.readdirSync(workflows) : [],
-    existing: ["AGENTS.md", "CLAUDE.md", "docs/factory/CHARTER.md", ".factory/factory.yaml", ".claude/settings.json"].filter((f) => has(root, f))
+    ci_files: fs14.existsSync(workflows) ? fs14.readdirSync(workflows) : [],
+    existing: ["AGENTS.md", "CLAUDE.md", CHARTER, LEGACY_CHARTER, CONFIG, ".claude/settings.json", LOCAL_SETTINGS].filter((f) => has2(root, f))
   };
 }
-var template = (name) => fs11.readFileSync(path11.join(assetDir("templates"), name), "utf8");
+var template = (name) => fs14.readFileSync(path14.join(assetDir("templates"), name), "utf8");
 var fill = (text2, vars) => text2.replace(/\{\{(\w+)\}\}/g, (_, k) => k in vars ? vars[k] : `{{${k}}}`);
 var bullets = (list, empty) => list?.length ? list.map((x) => `- \`${x}\``).join("\n") : empty;
 var BEGIN = "<!-- factory:begin -->";
 var END = "<!-- factory:end -->";
 function createOrPropose(root, rel, content, report) {
-  const file = path11.join(root, rel);
-  if (!fs11.existsSync(file)) {
+  const file = path14.join(root, rel);
+  if (!fs14.existsSync(file)) {
     writeFile(file, content);
     report.created.push(rel);
-  } else if (fs11.readFileSync(file, "utf8") === content) report.unchanged.push(rel);
+  } else if (fs14.readFileSync(file, "utf8") === content) report.unchanged.push(rel);
   else {
     writeFile(`${file}.factory-proposed`, content);
     report.proposed.push(`${rel}.factory-proposed`);
   }
 }
 function upsertBlock(root, rel, block2, report) {
-  const file = path11.join(root, rel);
+  const file = path14.join(root, rel);
   const old = read(root, rel);
   const wrapped = `${BEGIN}
 ${block2.trim()}
@@ -9287,20 +9699,70 @@ function appendLines(root, rel, lines3, report) {
   const old = read(root, rel);
   const missing = lines3.filter((l) => !old.split("\n").includes(l));
   if (!missing.length) return report.unchanged.push(rel);
-  writeFile(path11.join(root, rel), `${old}${old && !old.endsWith("\n") ? "\n" : ""}${missing.join("\n")}
+  writeFile(path14.join(root, rel), `${old}${old && !old.endsWith("\n") ? "\n" : ""}${missing.join("\n")}
 `);
   report[old ? "updated" : "created"].push(rel);
 }
-function claudeSettings(root, report) {
-  const rel = ".claude/settings.json";
-  const settings = readJson(path11.join(root, rel), {});
-  const deny = ["Edit(docs/factory/CHARTER.md)", "Edit(.factory/factory.yaml)", "Bash(gh pr merge:*)"];
+function claudeSettings(root, rel, report) {
+  const settings = readJson(path14.join(root, rel), {});
+  const deny = [`Edit(${charterRel(root)})`, `Edit(${CONFIG})`, "Bash(gh pr merge:*)"];
   const existing = settings.permissions?.deny || [];
   const missing = deny.filter((d) => !existing.includes(d));
   if (!missing.length) return report.unchanged.push(rel);
-  const created = !has(root, rel);
-  writeJson(path11.join(root, rel), { ...settings, permissions: { ...settings.permissions, deny: [...existing, ...missing] } });
+  const created = !has2(root, rel);
+  writeJson(path14.join(root, rel), { ...settings, permissions: { ...settings.permissions, deny: [...existing, ...missing] } });
   report[created ? "created" : "updated"].push(rel);
+}
+var LOCAL_SETTINGS = ".claude/settings.local.json";
+function localSettings(root, report) {
+  if (git(root, ["ls-files", "--error-unmatch", LOCAL_SETTINGS], { allowFail: true }) !== null) {
+    report.notes.push(`${LOCAL_SETTINGS} is tracked by Git, so the safety rules were not added to it`);
+    return;
+  }
+  if (git(root, ["check-ignore", "-q", LOCAL_SETTINGS], { allowFail: true }) === null) {
+    const exclude = path14.resolve(root, git(root, ["rev-parse", "--git-path", "info/exclude"]));
+    appendLines(root, path14.relative(root, exclude), [LOCAL_SETTINGS], report);
+  }
+  claudeSettings(root, LOCAL_SETTINGS, report);
+}
+var TEAM_IGNORE = [
+  "# Factory: only the policy files are committed. Everything else here stays local.",
+  "*",
+  "!.gitignore",
+  "!CHARTER.md",
+  "!factory.yaml",
+  "!decisions/",
+  "!decisions/**",
+  "!sandbox/",
+  "!sandbox/**",
+  "!ROUTINES.md",
+  "!factory-headless.sh",
+  ""
+].join("\n");
+var IGNORE_FILES = { private: "*\n", team: TEAM_IGNORE };
+var UNFINISHED_IGNORE = `${TEAM_IGNORE}# init-mode team did not finish: run it again.
+`;
+function sharedFiles(root, tier, report) {
+  upsertBlock(root, "AGENTS.md", agentsSection(root, tier), report);
+  if (!/^@AGENTS\.md$/m.test(read(root, "CLAUDE.md"))) appendLines(root, "CLAUDE.md", ["@AGENTS.md"], report);
+  claudeSettings(root, ".claude/settings.json", report);
+}
+var newReport = () => ({ created: [], updated: [], unchanged: [], proposed: [], notes: [] });
+function chooseMode(root, existing, answers) {
+  const asked = answers.mode;
+  if (asked !== void 0 && !Object.keys(IGNORE_FILES).includes(asked)) throw new FactoryError("mode must be one of private, team");
+  const mode = existing ? modeOf(root) : asked || "private";
+  if (asked === "private" && mode === "team") throw new FactoryError("this repository is already set up in team mode; going back to private is manual");
+  if (asked === "team" && mode === "private") throw new FactoryError("this repository is set up in private mode; run init-mode team");
+  if (answers.unattended && mode === "private") throw new FactoryError(UNATTENDED_NEEDS_TEAM);
+  return mode;
+}
+function writeIgnore(root, mode, existing, report) {
+  const old = read(root, IGNORE);
+  if (!existing && old !== IGNORE_FILES[mode] && Object.values(IGNORE_FILES).includes(old)) {
+    writeFile(path14.join(root, IGNORE), IGNORE_FILES[mode]);
+    report.updated.push(IGNORE);
+  } else createOrPropose(root, IGNORE, IGNORE_FILES[mode], report);
 }
 function write(root, answers = {}) {
   const found = scan(root);
@@ -9314,12 +9776,15 @@ function write(root, answers = {}) {
     load_bearing: answers.load_bearing_paths || []
   };
   const limit = answers.review_queue_max ?? 3;
-  const mode = answers.execution_mode || "docker";
-  const report = { created: [], updated: [], unchanged: [], proposed: [] };
+  const execution = answers.execution_mode || "docker";
+  const existing = isSetUp(root);
+  const mode = chooseMode(root, existing, answers);
+  const legacy = isLegacy(root);
+  const report = newReport();
   const config = {
     version: 1,
     tier,
-    execution: { mode },
+    execution: { mode: execution },
     limits: { review_queue_max: limit, ...answers.limits },
     paths: { ...paths, ...answers.test_paths ? { tests: answers.test_paths } : {} },
     gates: { required, commands },
@@ -9328,8 +9793,9 @@ function write(root, answers = {}) {
     ...answers.architecture === "never" ? { pipeline: [{ id: "triage", skill: "triage" }, { id: "architect", skill: "architect", enabled: false }] } : {}
   };
   const header = "# Factory configuration for this repository. Human-owned: agents do not edit it.\n# Only overrides are needed; see the plugin docs/CONFIG.md for every key.\n";
-  createOrPropose(root, ".factory/factory.yaml", header + import_yaml2.default.stringify(config), report);
-  createOrPropose(root, "docs/factory/CHARTER.md", fill(template("CHARTER.md"), {
+  if (!legacy) writeIgnore(root, mode, existing, report);
+  createOrPropose(root, CONFIG, header + import_yaml2.default.stringify(config), report);
+  createOrPropose(root, charterRel(root), fill(template("CHARTER.md"), {
     tier,
     purpose: answers.purpose || "TODO: one paragraph on what this repository is for.",
     protected: bullets(paths.protected, "- None listed."),
@@ -9341,20 +9807,55 @@ function write(root, answers = {}) {
   }), report);
   createOrPropose(root, ".factory/sandbox/Dockerfile", template(`sandbox/${found.stack}.Dockerfile`), report);
   createOrPropose(root, ".factory/sandbox/compose.yaml.example", template("sandbox/compose.yaml"), report);
-  createOrPropose(root, "docs/factory/decisions/.gitkeep", "", report);
-  upsertBlock(root, "AGENTS.md", fill(template("agents-section.md"), { tier }), report);
-  if (!/^@AGENTS\.md$/m.test(read(root, "CLAUDE.md"))) appendLines(root, "CLAUDE.md", ["@AGENTS.md"], report);
-  appendLines(root, ".gitignore", [".factory/runs/", ".factory/worktrees/", ".factory/cache/", ".factory/current", ".factory/dashboard.json", ".factory/ledger.jsonl", ".factory/spawns.jsonl", ".factory/agents.jsonl"], report);
-  claudeSettings(root, report);
+  if (!(legacy && mode === "private")) createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, "", report);
+  ignoreRuntime(root, "runs", "worktrees", "cache");
+  if (mode === "private") localSettings(root, report);
+  else {
+    sharedFiles(root, tier, report);
+    if (legacy) appendLines(root, ".gitignore", [".factory/runs/", ".factory/worktrees/", ".factory/cache/", ".factory/current", ".factory/dashboard.json", ".factory/ledger.jsonl", ".factory/spawns.jsonl", ".factory/agents.jsonl"], report);
+    const hidden = hidingRule(root);
+    if (hidden) report.notes.push(`.factory is still ignored by ${hidden}; remove that rule so the policy files can be committed`);
+  }
   if (answers.unattended) {
+    const script = legacy ? "scripts/factory-headless.sh" : ".factory/factory-headless.sh";
     for (const [src, dest] of [
       ["unattended/factory-triage.yml", ".github/workflows/factory-triage.yml"],
       ["unattended/factory-pr.yml", ".github/workflows/factory-pr.yml"],
-      ["unattended/ROUTINES.md", "docs/factory/ROUTINES.md"],
-      ["unattended/factory-headless.sh", "scripts/factory-headless.sh"]
-    ]) createOrPropose(root, dest, template(src), report);
+      ["unattended/ROUTINES.md", legacy ? "docs/factory/ROUTINES.md" : ".factory/ROUTINES.md"],
+      ["unattended/factory-headless.sh", script]
+    ]) createOrPropose(root, dest, fill(template(src), { script }), report);
   }
   return report;
+}
+function initTeam(root) {
+  if (!isSetUp(root)) throw new FactoryError("no factory setup here; run init first");
+  const report = newReport();
+  const unfinished = read(root, IGNORE) === UNFINISHED_IGNORE;
+  if (!unfinished && modeOf(root) === "team") {
+    report.notes.push("already in team mode");
+    return { ...report, review: [] };
+  }
+  const { tier } = loadConfig(root);
+  readJson(path14.join(root, ".claude/settings.json"), {});
+  const file = path14.join(root, IGNORE);
+  const old = unfinished ? IGNORE_FILES.private : fs14.existsSync(file) ? read(root, IGNORE) : null;
+  writeFile(file, UNFINISHED_IGNORE);
+  try {
+    const hidden = hidingRule(root);
+    if (hidden) throw new FactoryError(`.factory is still ignored by ${hidden}; remove that rule and run init-mode team again`);
+    sharedFiles(root, tier, report);
+    createOrPropose(root, `${decisionsRel(root)}/.gitkeep`, "", report);
+    ignoreRuntime(root, "runs", "worktrees", "cache");
+  } catch (e) {
+    if (old === null) fs14.rmSync(file);
+    else writeFile(file, old);
+    throw e;
+  }
+  writeFile(file, TEAM_IGNORE);
+  report[old === null ? "created" : "updated"].push(IGNORE);
+  const shared = [".factory", "AGENTS.md", "CLAUDE.md", ".claude/settings.json", ...isLegacy(root) ? ["docs/factory"] : []];
+  const review = git(root, ["ls-files", "--modified", "--others", "--exclude-standard", "--", ...shared]);
+  return { ...report, review: [...new Set(review.split("\n").filter(Boolean))] };
 }
 function createLabels(root, prefix = loadConfig(root).intake.labels_prefix) {
   return LABELS.map((l) => {
@@ -9365,7 +9866,7 @@ function createLabels(root, prefix = loadConfig(root).intake.labels_prefix) {
 function doctor(root) {
   const checks = [];
   const add = (name, ok, detail2, required = true) => checks.push({ name, ok, detail: detail2, required });
-  add("config present", fs11.existsSync(configPath(root)), configPath(root));
+  add("config present", fs14.existsSync(configPath(root)), configPath(root));
   let cfg = null;
   try {
     cfg = loadConfig(root);
@@ -9375,12 +9876,18 @@ function doctor(root) {
   }
   const found = scan(root);
   add("git repository with a commit", found.is_git && found.has_commit, "the factory branches from HEAD");
-  add("charter", has(root, "docs/factory/CHARTER.md") && !/TODO:/.test(read(root, "docs/factory/CHARTER.md")), "docs/factory/CHARTER.md, with no TODO left");
+  add("mode", true, modeOf(root));
+  const charter = charterRel(root);
+  if (has2(root, CHARTER) && has2(root, LEGACY_CHARTER)) add("charter", false, `two charters: ${CHARTER} and ${LEGACY_CHARTER}; keep one`);
+  else {
+    const ok = has2(root, charter) && !/TODO:/.test(read(root, charter));
+    add("charter", ok, `${path14.join(root, charter)}${ok ? "" : ", with no TODO left"}`);
+  }
   if (cfg) {
     for (const g of cfg.gates.required) add(`gate command: ${g}`, !!cfg.gates.commands?.[g], cfg.gates.commands?.[g] || "missing: gates will report MISCONFIGURED");
     if (cfg.execution.mode === "docker") {
       add("docker", found.docker_available, "required by execution.mode: docker");
-      add("sandbox Dockerfile", has(root, ".factory/sandbox/Dockerfile"), ".factory/sandbox/Dockerfile");
+      add("sandbox Dockerfile", has2(root, ".factory/sandbox/Dockerfile"), ".factory/sandbox/Dockerfile");
     }
   }
   const { table, problems } = priceTable(cfg);
@@ -9391,117 +9898,15 @@ function doctor(root) {
 }
 
 // core/factoryctl/lib/dashboard.mjs
-import fs16 from "node:fs";
-import path16 from "node:path";
+import fs18 from "node:fs";
+import path18 from "node:path";
 import http from "node:http";
 import crypto5 from "node:crypto";
 import { spawn as spawn2 } from "node:child_process";
 
-// core/factoryctl/lib/projects.mjs
-import fs12 from "node:fs";
-import os2 from "node:os";
-import path12 from "node:path";
-import crypto4 from "node:crypto";
-var ID2 = /^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}$/;
-var USAGE = "usage: projects add [--path <dir>] | list [--json] | remove <id>";
-var factoryHome = () => process.env.FACTORY_HOME || path12.join(os2.homedir(), ".factory");
-var registryFile = () => path12.join(factoryHome(), "projects.json");
-var isProjectId = (id) => typeof id === "string" && id.length <= 60 && ID2.test(id);
-var real = (p) => {
-  try {
-    return fs12.realpathSync(p);
-  } catch {
-    return path12.resolve(p);
-  }
-};
-function projectId(root) {
-  const dir = real(root);
-  const slug = path12.basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "project";
-  return `${slug}-${crypto4.createHash("sha256").update(dir).digest("hex").slice(0, 6)}`;
-}
-function load() {
-  const file = registryFile();
-  const bad = (reason) => Object.assign(new FactoryError(`cannot read ${file}: ${reason}`), { reason });
-  let doc = { version: 1, projects: [] };
-  try {
-    doc = JSON.parse(fs12.readFileSync(file, "utf8"));
-  } catch (e) {
-    if (e.code !== "ENOENT") throw bad(e.message);
-  }
-  if (!doc || typeof doc !== "object" || doc.version !== 1) throw bad(`unsupported version ${doc?.version}`);
-  if (!Array.isArray(doc.projects)) throw bad("projects must be an array");
-  return doc.projects;
-}
-var usable = (e) => e && typeof e === "object" && isProjectId(e.id) && typeof e.root === "string" && path12.isAbsolute(e.root);
-var readRegistry = () => load().filter(usable);
-function save(projects) {
-  const file = registryFile();
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs12.mkdirSync(path12.dirname(file), { recursive: true });
-    fs12.writeFileSync(tmp, `${JSON.stringify({ version: 1, projects }, null, 2)}
-`);
-    fs12.renameSync(tmp, file);
-  } catch (e) {
-    fs12.rmSync(tmp, { force: true });
-    throw Object.assign(new FactoryError(`cannot write ${file}: ${e.message}`), { reason: e.message });
-  }
-}
-function addProject(dir) {
-  let isDir = false;
-  try {
-    isDir = fs12.statSync(dir).isDirectory();
-  } catch {
-  }
-  if (!isDir) throw new FactoryError(`not a directory: ${dir}`);
-  const root = real(repoRoot(real(dir)));
-  const id = projectId(root);
-  const all = load();
-  const known = all.find((p) => p?.id === id);
-  if (known) return { project: known, added: false };
-  const project = { id, name: path12.basename(root), root, added: now() };
-  save([...all, project]);
-  return { project, added: true };
-}
-function removeProject(id) {
-  const all = load();
-  const hit = all.find((p) => p?.id === id);
-  if (!hit) throw new FactoryError(`no project "${id}"`);
-  save(all.filter((p) => p !== hit));
-  return hit;
-}
-var folderExists = (root) => {
-  try {
-    return fs12.statSync(root).isDirectory();
-  } catch {
-    return false;
-  }
-};
-function registryResolver() {
-  return {
-    resolve: (id) => isProjectId(id) ? readRegistry().find((p) => p.id === id)?.root ?? null : null,
-    list: () => readRegistry()
-  };
-}
-function projectsCommand(sub, more, flags) {
-  const usage = () => new FactoryError(USAGE);
-  if (sub === "add") {
-    if (flags.path !== void 0 && typeof flags.path !== "string") throw usage();
-    const { project, added } = addProject(flags.path ?? process.cwd());
-    return `${added ? "registered" : "already registered"} ${project.id}  ${project.root}`;
-  }
-  if (sub === "list") {
-    const all = readRegistry().map((p) => ({ ...p, available: folderExists(p.root) }));
-    if (flags.json) return all;
-    return all.length ? all.map((p) => `${p.id}  ${p.name}  ${p.root}${p.available ? "" : "  (missing)"}`).join("\n") : "no projects registered";
-  }
-  if (sub === "remove" && more[0]) return `removed ${removeProject(more[0]).id}`;
-  throw usage();
-}
-
 // core/factoryctl/lib/central.mjs
-import fs13 from "node:fs";
-import path13 from "node:path";
+import fs15 from "node:fs";
+import path15 from "node:path";
 
 // core/factoryctl/dashboard/economics-model.js
 var ms = (t) => t instanceof Date ? t.getTime() : Date.parse(t);
@@ -9554,10 +9959,11 @@ function projectSummary(project, now2) {
   out.available = true;
   try {
     const dir = runsDir(project.root);
-    for (const id of fs13.existsSync(dir) ? fs13.readdirSync(dir) : []) {
+    for (const id of fs15.existsSync(dir) ? fs15.readdirSync(dir) : []) {
+      if (id.startsWith(".")) continue;
       let run = null;
       try {
-        run = readJson(path13.join(dir, id, "run.json"));
+        run = readJson(path15.join(dir, id, "run.json"));
       } catch {
         out.unreadable++;
         continue;
@@ -9604,8 +10010,8 @@ function allEconomics(projects) {
 }
 
 // core/factoryctl/lib/board.mjs
-import fs15 from "node:fs";
-import path15 from "node:path";
+import fs17 from "node:fs";
+import path17 from "node:path";
 
 // core/factoryctl/dashboard/summary.js
 var HEAD = /^#{2,3}[ \t]+summary[ \t]*$/i;
@@ -9860,9 +10266,9 @@ function cardParts(f, now2) {
 var buildCard = (f, now2) => cardParts(f, now2).card;
 
 // core/factoryctl/lib/transcript.mjs
-import fs14 from "node:fs";
+import fs16 from "node:fs";
 import os3 from "node:os";
-import path14 from "node:path";
+import path16 from "node:path";
 var HEAD2 = 64 * 1024;
 var TAIL = 256 * 1024;
 var CAP = 16e3;
@@ -9886,7 +10292,7 @@ function slice(fd, pos, len) {
   const buf = Buffer.alloc(len);
   let got = 0;
   while (got < len) {
-    const n = fs14.readSync(fd, buf, got, len - got, pos + got);
+    const n = fs16.readSync(fd, buf, got, len - got, pos + got);
     if (!n) break;
     got += n;
   }
@@ -9952,39 +10358,39 @@ function tailFrom(buf, skipFirst) {
 var none = (reason) => ({ asked: null, report: null, did: { total: 0, items: [] }, files: { edited: [], read: [] }, unavailable: [reason] });
 function locate(root, runId, agentId, claudeDir) {
   const dir = costDir(root, runId);
-  if (!fs14.existsSync(dir)) return { reason: "no cost data" };
+  if (!fs16.existsSync(dir)) return { reason: "no cost data" };
   let st;
   try {
-    st = JSON.parse(fs14.readFileSync(path14.join(dir, "state.json"), "utf8"));
+    st = JSON.parse(fs16.readFileSync(path16.join(dir, "state.json"), "utf8"));
   } catch (e) {
     return { reason: e.code === "ENOENT" ? "no cost data" : "cost state not readable" };
   }
   if (st?.version !== 1 || !st.files || typeof st.files !== "object" || Array.isArray(st.files)) return { reason: "cost state not readable" };
   const hit = Object.entries(st.files).find(([, e]) => e?.kind === "agent" && e.agent_id === agentId);
-  if (!hit || !path14.isAbsolute(hit[0])) return { reason: "transcript not found" };
-  let real2;
+  if (!hit || !path16.isAbsolute(hit[0])) return { reason: "transcript not found" };
+  let real3;
   try {
-    real2 = fs14.realpathSync(hit[0]);
+    real3 = fs16.realpathSync(hit[0]);
   } catch {
     return { reason: "transcript not found" };
   }
   let projects;
   try {
-    projects = fs14.realpathSync(path14.join(claudeDir, "projects"));
+    projects = fs16.realpathSync(path16.join(claudeDir, "projects"));
   } catch {
     return { reason: "transcript outside projects directory" };
   }
-  if (!real2.startsWith(projects + path14.sep)) return { reason: "transcript outside projects directory" };
-  return { file: real2 };
+  if (!real3.startsWith(projects + path16.sep)) return { reason: "transcript outside projects directory" };
+  return { file: real3 };
 }
-function readAgentTranscript(root, runId, agentId, claudeDir = process.env.CLAUDE_CONFIG_DIR || path14.join(os3.homedir(), ".claude")) {
+function readAgentTranscript(root, runId, agentId, claudeDir = process.env.CLAUDE_CONFIG_DIR || path16.join(os3.homedir(), ".claude")) {
   const found = locate(root, runId, agentId, claudeDir);
   if (!found.file) return none(found.reason);
   let fd;
   try {
-    fd = fs14.openSync(found.file, "r");
-    const size2 = fs14.fstatSync(fd).size;
-    if (!fs14.fstatSync(fd).isFile()) return none("transcript not found");
+    fd = fs16.openSync(found.file, "r");
+    const size2 = fs16.fstatSync(fd).size;
+    if (!fs16.fstatSync(fd).isFile()) return none("transcript not found");
     const head = slice(fd, 0, Math.min(size2, HEAD2));
     const start = Math.max(0, size2 - TAIL);
     const tail2 = tailFrom(slice(fd, start, size2 - start), start > 0);
@@ -9992,7 +10398,7 @@ function readAgentTranscript(root, runId, agentId, claudeDir = process.env.CLAUD
   } catch {
     return none("transcript not found");
   } finally {
-    if (fd !== void 0) fs14.closeSync(fd);
+    if (fd !== void 0) fs16.closeSync(fd);
   }
 }
 
@@ -10021,38 +10427,38 @@ var parse2 = (text2) => {
 };
 var lines2 = (file) => {
   try {
-    return fs15.readFileSync(file, "utf8").split("\n").filter(Boolean).map(parse2).filter((e) => e && typeof e === "object");
+    return fs17.readFileSync(file, "utf8").split("\n").filter(Boolean).map(parse2).filter((e) => e && typeof e === "object");
   } catch {
     return [];
   }
 };
 function readFacts(root, id) {
   const dir = runDir(root, id);
-  const run = readJson(path15.join(dir, "run.json"));
+  const run = readJson(path17.join(dir, "run.json"));
   if (!run) return null;
   const [approvals, gates2] = [[], []];
   let names = [];
   try {
-    names = fs15.readdirSync(path15.join(dir, "gates")).sort();
+    names = fs17.readdirSync(path17.join(dir, "gates")).sort();
   } catch {
   }
   for (const f of names) {
     let g;
     try {
-      g = parse2(fs15.readFileSync(path15.join(dir, "gates", f), "utf8"));
+      g = parse2(fs17.readFileSync(path17.join(dir, "gates", f), "utf8"));
     } catch {
       continue;
     }
     if (g && f.startsWith("approval-")) approvals.push(g);
     else if (g && /^(fast|full|deep)-/.test(f)) gates2.push(g);
   }
-  return { run, events: lines2(path15.join(dir, "events.jsonl")), approvals, gates: gates2 };
+  return { run, events: lines2(path17.join(dir, "events.jsonl")), approvals, gates: gates2 };
 }
 function statusLine(dir) {
-  const from = LATEST.findLast((rel) => fs15.existsSync(path15.join(dir, rel)));
+  const from = LATEST.findLast((rel) => fs17.existsSync(path17.join(dir, rel)));
   if (!from) return null;
   try {
-    const text2 = fs15.readFileSync(path15.join(dir, from), "utf8");
+    const text2 = fs17.readFileSync(path17.join(dir, from), "utf8");
     const json = from.endsWith(".json") ? JSON.parse(text2) : null;
     const bullets2 = json ? from === "triage.json" ? summaryFromTriage(json) : summaryFromFindings(json.findings) : parseSummary(text2);
     const line = statusText(bullets2);
@@ -10081,7 +10487,7 @@ function stamp(root, id, columns) {
   const dir = runDir(root, id);
   const stat = (f) => {
     try {
-      const s = fs15.statSync(path15.join(dir, f));
+      const s = fs17.statSync(path17.join(dir, f));
       return `${s.mtimeMs}:${s.size}`;
     } catch {
       return "-";
@@ -10108,7 +10514,7 @@ function buildBoard(root, { now: now2 = /* @__PURE__ */ new Date(), poller = IDL
   const [runs, cards, unreadable] = [[], [], []];
   let ids = [];
   try {
-    ids = fs15.readdirSync(runsDir(root), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    ids = fs17.readdirSync(runsDir(root), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
   } catch {
   }
   for (const id of ids) {
@@ -10125,7 +10531,7 @@ function buildBoard(root, { now: now2 = /* @__PURE__ */ new Date(), poller = IDL
   const hidden = new Set(cards.filter((c) => c.status === "done").sort((a, b) => when(b) - when(a)).slice(DONE_MAX).map((c) => c.id));
   const shown = cards.filter((c) => !hidden.has(c.id));
   return {
-    repo: path15.basename(root),
+    repo: path17.basename(root),
     error,
     server_now: now2.toISOString(),
     review_queue_max: cfg?.limits.review_queue_max ?? null,
@@ -10333,13 +10739,13 @@ var LIVE = ["running", "awaiting_human", "pr_open"];
 function idsWhere(root, want) {
   let names = [];
   try {
-    names = fs16.readdirSync(runsDir(root)).sort();
+    names = fs18.readdirSync(runsDir(root)).sort();
   } catch {
     return [];
   }
   return names.filter((id) => {
     try {
-      return want.includes(readJson(path16.join(runDir(root, id), "run.json"))?.status);
+      return want.includes(readJson(path18.join(runDir(root, id), "run.json"))?.status);
     } catch {
       return false;
     }
@@ -10348,14 +10754,14 @@ function idsWhere(root, want) {
 function sweep(root, st) {
   let names;
   try {
-    names = fs16.readdirSync(runsDir(root));
+    names = fs18.readdirSync(runsDir(root));
   } catch {
     return null;
   }
   const costs = /* @__PURE__ */ new Map();
   const stat = (id, ...f) => {
     try {
-      return fs16.statSync(path16.join(runDir(root, id), ...f));
+      return fs18.statSync(path18.join(runDir(root, id), ...f));
     } catch {
       return null;
     }
@@ -10374,27 +10780,27 @@ function sweep(root, st) {
   return { changed, runs };
 }
 function artifacts(dir, base = dir) {
-  if (!fs16.existsSync(dir)) return [];
-  return fs16.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const full2 = path16.join(dir, e.name);
+  if (!fs18.existsSync(dir)) return [];
+  return fs18.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full2 = path18.join(dir, e.name);
     if (e.isDirectory()) return artifacts(full2, base);
-    return TEXT.test(e.name) ? [path16.relative(base, full2)] : [];
+    return TEXT.test(e.name) ? [path18.relative(base, full2)] : [];
   }).sort();
 }
 function confined(dir, rel) {
   if (!rel || !TEXT.test(rel)) return null;
-  const full2 = path16.resolve(dir, rel);
-  if (!full2.startsWith(path16.resolve(dir) + path16.sep) || !fs16.existsSync(full2)) return null;
-  const real2 = fs16.realpathSync(full2);
-  return real2.startsWith(fs16.realpathSync(dir) + path16.sep) ? real2 : null;
+  const full2 = path18.resolve(dir, rel);
+  if (!full2.startsWith(path18.resolve(dir) + path18.sep) || !fs18.existsSync(full2)) return null;
+  const real3 = fs18.realpathSync(full2);
+  return real3.startsWith(fs18.realpathSync(dir) + path18.sep) ? real3 : null;
 }
 function tail(file, lines3) {
-  const text2 = fs16.readFileSync(file, "utf8");
+  const text2 = fs18.readFileSync(file, "utf8");
   return lines3 ? text2.split("\n").slice(-lines3).join("\n") : text2;
 }
 function events(root, id, limit = 300) {
-  const file = path16.join(runDir(root, id), "events.jsonl");
-  if (!fs16.existsSync(file)) return [];
+  const file = path18.join(runDir(root, id), "events.jsonl");
+  if (!fs18.existsSync(file)) return [];
   return tail(file, limit && limit + 1).split("\n").filter(Boolean).flatMap((l) => {
     try {
       return [JSON.parse(l)];
@@ -10443,7 +10849,7 @@ function overview(root) {
     error = e.message;
   }
   return {
-    repo: path16.basename(root),
+    repo: path18.basename(root),
     error,
     review_queue_max: cfg?.limits.review_queue_max ?? null,
     runs: listRuns(root).map((r) => ({ ...r, gates: gates(root, r), cost: costOf(root, r.id, brief) })),
@@ -10453,7 +10859,7 @@ function overview(root) {
 function detail(root, id) {
   const run = loadRun(root, id);
   const dir = runDir(root, id);
-  const verdicts = fs16.readdirSync(path16.join(dir, "gates")).filter((f) => /^(fast|full|deep)-/.test(f)).map((f) => JSON.parse(fs16.readFileSync(path16.join(dir, "gates", f), "utf8"))).sort((a, b) => a.ts.localeCompare(b.ts));
+  const verdicts = fs18.readdirSync(path18.join(dir, "gates")).filter((f) => /^(fast|full|deep)-/.test(f)).map((f) => JSON.parse(fs18.readFileSync(path18.join(dir, "gates", f), "utf8"))).sort((a, b) => a.ts.localeCompare(b.ts));
   const all = events(root, id, 0);
   const history = all.filter((e) => e.type === "verdict");
   return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full) };
@@ -10470,7 +10876,7 @@ function resume(root, run, central) {
   const allow = cfg.dashboard.allow_resume;
   if (!(typeof allow === "boolean" ? allow : !central) || !run.unattended || !template2?.length) return false;
   const [cmd, ...args] = template2.map((a) => a.replaceAll("{id}", run.id));
-  const out = fs16.openSync(path16.join(runDir(root, run.id), "logs", "resume.log"), "a");
+  const out = fs18.openSync(path18.join(runDir(root, run.id), "logs", "resume.log"), "a");
   const child = spawn2(cmd, args, { cwd: root, detached: true, stdio: ["ignore", out, out] });
   child.on("error", (e) => addEvent(root, run.id, "resume.failed", { error: e.message }));
   child.unref();
@@ -10482,7 +10888,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const only = central ? null : projectId(root);
   const registry = central ? registryResolver() : null;
   const resolve = opts.resolve || (central ? registry.resolve : (id) => id === only ? root : null);
-  const list = opts.list || (central ? registry.list : () => [{ id: only, name: path16.basename(root), root }]);
+  const list = opts.list || (central ? registry.list : () => [{ id: only, name: path18.basename(root), root }]);
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Map();
   const files = ["markdown.js", "summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js", "shell.js", "icons.js", "agents.js"];
@@ -10604,7 +11010,7 @@ data: ${JSON.stringify(central ? { project: id, runs: out.runs } : { runs: out.r
       if (parts[0] !== "api") {
         const name = parts[0] || "board.html";
         if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
-        return send(res, 200, fs16.readFileSync(path16.join(assets, name)), TYPES[path16.extname(name)]);
+        return send(res, 200, fs18.readFileSync(path18.join(assets, name)), TYPES[path18.extname(name)]);
       }
       if (parts[1] === "projects") {
         if (req.method !== "GET" || parts.length > 3 || parts.length === 3 && parts[2] !== "economics") return send(res, 404, missing);
@@ -10689,7 +11095,7 @@ function listen(server, port, token, onListening) {
 }
 function serve(root, port = 4747) {
   const { server, token } = createServer(root);
-  listen(server, port, token, (address) => writeJson(path16.join(root, ".factory", "dashboard.json"), { url: address, pid: process.pid }));
+  listen(server, port, token, (address) => writeJson(path18.join(root, ".factory", "dashboard.json"), { url: address, pid: process.pid }));
 }
 function serveAll(port = 4747) {
   readRegistry();
@@ -10701,10 +11107,13 @@ function serveAll(port = 4747) {
 var HELP = `factoryctl: state, gates and sandbox for the software factory
 
   config resolve                      print the merged configuration
+  config paths                        mode (private or team) and where the policy files are
   init-scan | init-write --answers <file|json> | labels create | doctor
+  init-mode team                      make a private setup committable; commits nothing
   run new (--task <text> | --issue <n>) [--unattended] [--arch|--no-arch]
   run next | show | list | use <id> | park | sync | trigger <name> | block <reason>
   run retry                           continue a blocked run (a human confirms)
+  run policy accept                   accept a charter or config changed during the run (a human confirms)
   run stage start|end <stage> [--status ok|fail|skipped] [--note <text>]
   run set key=value ...               arch_needed, slices, pr, approved_paths
   check-stop
@@ -10723,7 +11132,7 @@ Every run command accepts --run <id>; the default is the current run.`;
 var print = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v, null, 2));
 var answersFrom = (value) => {
   if (!value || value === true) return {};
-  const text2 = fs17.existsSync(value) ? fs17.readFileSync(value, "utf8") : value;
+  const text2 = fs19.existsSync(value) ? fs19.readFileSync(value, "utf8") : value;
   return JSON.parse(text2);
 };
 function snapshot(root, id) {
@@ -10778,7 +11187,10 @@ function statusText2(root) {
   const gated = all.filter((r) => r.status === "awaiting_human");
   const prs = all.filter((r) => r.status === "pr_open");
   const out = ["NEEDS YOU"];
-  for (const r of gated) out.push(line(r, `  \u2192 approve gate "${r.stages.find((s) => s.status === "gated")?.id}"`));
+  for (const r of gated) {
+    const changed = changedPolicy(root, r);
+    out.push(line(r, changed.length ? `  \u2192 policy changed (${changed.join(", ")}): review it, then run policy accept --run ${r.id}` : `  \u2192 approve gate "${r.stages.find((s) => s.status === "gated")?.id}"`));
+  }
   for (const r of prs) out.push(line(r, `  \u2192 review ${r.pr}${r.review ? ` (${r.review})` : ""}`));
   if (!gated.length && !prs.length) out.push("  nothing");
   out.push("", `REVIEW QUEUE ${prs.length}/${cfg.limits.review_queue_max}${prs.length >= cfg.limits.review_queue_max ? "  FULL: new work is refused" : ""}`);
@@ -10816,10 +11228,13 @@ async function main(argv) {
   const root = repoRoot();
   const runId = typeof flags.run === "string" ? flags.run : currentId(root);
   const run = () => loadRun(root, runId);
-  const maybeRun = () => runId && fs17.existsSync(runDir(root, runId)) ? run() : null;
+  const maybeRun = () => runId && fs19.existsSync(runDir(root, runId)) ? run() : null;
   switch (cmd) {
     case "config":
-      return print(loadConfig(root));
+      return print(sub === "paths" ? configPaths(root) : loadConfig(root));
+    case "init-mode":
+      if (sub !== "team") throw new FactoryError("usage: init-mode team");
+      return print(initTeam(root));
     case "init-scan":
       return print(scan(root));
     case "init-write": {
@@ -10851,6 +11266,7 @@ async function main(argv) {
         const stop = checkStop(root);
         settle(root);
         if (stop.length) throw new FactoryError(`STOP: ${stop.join("; ")}`, 2);
+        requirePolicy(root, { unattended: !!flags.unattended });
         const created = newRun(root, {
           task: typeof flags.task === "string" ? flags.task : more[0],
           issue: flags.issue ? Number(String(flags.issue).replace("#", "")) : void 0,
@@ -10863,6 +11279,10 @@ async function main(argv) {
       if (sub === "use") {
         setCurrent(root, more[0]);
         return print(`current run: ${more[0]}`);
+      }
+      if (sub === "policy" && more[0] === "accept") {
+        const files = acceptPolicy(root, run());
+        return print(files.length ? `policy accepted: ${files.join(", ")}` : "policy unchanged");
       }
       if (sub === "sync") {
         syncRuns(root);
@@ -10918,7 +11338,7 @@ async function main(argv) {
     }
     case "revise": {
       if (!flags.pr && typeof flags.run !== "string") throw new FactoryError("usage: revise --pr <number> | revise --run <id>");
-      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended }) : reviseLocal(root, flags.run);
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root, { unattended: !!flags.unattended }) }) : reviseLocal(root, flags.run);
       return print(nextAction(root, r));
     }
     case "check-stop": {

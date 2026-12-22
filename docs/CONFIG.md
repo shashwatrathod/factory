@@ -23,6 +23,40 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `dashboard.allow_resume` | whether a dashboard decision may start `resume_command`. Unset: `true` for `factoryctl dashboard`, `false` for `dashboard --all`. An explicit value is honoured in both |
 | `pricing.models.<id>.<kind>` | USD per million tokens for the cost report; see [Prices](#prices) |
 
+## Where the files are: private and team
+
+Everything is in `.factory/`: `CHARTER.md`, `factory.yaml`, `decisions/`, `sandbox/` and run data. Git decides the mode: it
+is `private` when `factory.yaml` is ignored and `team` otherwise. There is no config key. `factoryctl config paths` prints the
+mode and the charter, config and decisions paths; `doctor` prints the mode and the charter.
+
+| | `private` (default for a new setup) | `team` (`init-write` answer `mode: "team"`) |
+| --- | --- | --- |
+| `.factory/.gitignore` | `*` | everything except `.gitignore`, `CHARTER.md`, `factory.yaml`, `decisions/`, `sandbox/`, `ROUTINES.md`, `factory-headless.sh` |
+| Guidance for agents | Claude: added at session start. Antigravity: the plugin's rules | a block in `AGENTS.md`, imported by `CLAUDE.md` |
+| Claude deny rules | `.claude/settings.local.json`, added to `.git/info/exclude` if Git does not already ignore it | `.claude/settings.json` |
+| Decision records | saved in the main checkout, not committed; the PR body carries the text | committed on the run's branch |
+| Unattended runs | refused: CI and cron cannot see the files | supported |
+
+**Private files have no history and no backup.** `git clean -fdx` deletes them, and checking out a teammate's team-mode
+commit replaces your private charter and config. Teammates, CI and fresh clones see none of them.
+
+`factoryctl init-mode team` turns a private setup into a team one. It lists the files to review and stages nothing. Going
+back to private is manual.
+
+Setups made earlier keep `docs/factory/CHARTER.md` and `docs/factory/decisions/`; nothing moves by itself. `run new` (and
+`revise --pr` when it rebuilds a run) refuses to start without a charter and a config.
+
+### A change during a run
+
+Each run keeps a copy of the charter and config in `<run_dir>/policy/`. If a live file differs by any byte or is deleted,
+`gates`, `revert-check`, `verdict` and `run stage start|end` for implement, revise, verify, critique and pr refuse, in both
+modes. Restore the file, or have a human run `factoryctl run policy accept [--run <id>]`: it replaces the copy, clears the
+gate result, revert-check and verdicts, and sets finished verify and critique stages back to pending. Each run is accepted
+on its own. A verify or critique that was at work during the accept cannot record a verdict: start its stage (or revise)
+again. A finished run (`pr_open`, `done` or `failed`) does not stop `gates`: they run, and nothing is recorded on it.
+Starting one of those stages on it, as a revision does, is still checked. Runs started before this check have no copy and
+are not checked. Edits to the sandbox Dockerfile are not caught.
+
 ## Several repositories
 
 `factoryctl projects add [--path <dir>]`, `projects list [--json]` and `projects remove <id>` keep a list of

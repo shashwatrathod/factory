@@ -14,7 +14,8 @@ commandExecutionPolicy: auto
 ---
 You decide how one task should be routed. You do not solve it.
 
-Read, in this order: `docs/factory/CHARTER.md`, the task, then only as much code as you need to size it.
+Read, in this order: the charter (its path is in your prompt; otherwise it is the `charter` field of
+`factoryctl config paths`), the task, then only as much code as you need to size it.
 
 Write `triage.json` into the run directory you were given:
 

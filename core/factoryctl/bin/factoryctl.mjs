@@ -8,6 +8,7 @@ import { runGates, revertCheck, recordVerdict, workdirOf } from '../lib/quality.
 import * as sandbox from '../lib/sandbox.mjs';
 import { claim, revisePr, reviseLocal } from '../lib/claim.mjs';
 import { handleHook } from '../lib/hook.mjs';
+import { configPaths, requirePolicy } from '../lib/layout.mjs';
 import * as init from '../lib/init.mjs';
 import { serve, serveAll } from '../lib/dashboard.mjs';
 import { addProject, projectsCommand, registryFile } from '../lib/projects.mjs';
@@ -15,10 +16,13 @@ import { addProject, projectsCommand, registryFile } from '../lib/projects.mjs';
 const HELP = `factoryctl: state, gates and sandbox for the software factory
 
   config resolve                      print the merged configuration
+  config paths                        mode (private or team) and where the policy files are
   init-scan | init-write --answers <file|json> | labels create | doctor
+  init-mode team                      make a private setup committable; commits nothing
   run new (--task <text> | --issue <n>) [--unattended] [--arch|--no-arch]
   run next | show | list | use <id> | park | sync | trigger <name> | block <reason>
   run retry                           continue a blocked run (a human confirms)
+  run policy accept                   accept a charter or config changed during the run (a human confirms)
   run stage start|end <stage> [--status ok|fail|skipped] [--note <text>]
   run set key=value ...               arch_needed, slices, pr, approved_paths
   check-stop
@@ -95,7 +99,12 @@ function statusText(root) {
   const gated = all.filter((r) => r.status === 'awaiting_human');
   const prs = all.filter((r) => r.status === 'pr_open');
   const out = ['NEEDS YOU'];
-  for (const r of gated) out.push(line(r, `  → approve gate "${r.stages.find((s) => s.status === 'gated')?.id}"`));
+  for (const r of gated) {
+    const changed = runs.changedPolicy(root, r);
+    out.push(line(r, changed.length
+      ? `  → policy changed (${changed.join(', ')}): review it, then run policy accept --run ${r.id}`
+      : `  → approve gate "${r.stages.find((s) => s.status === 'gated')?.id}"`));
+  }
   for (const r of prs) out.push(line(r, `  → review ${r.pr}${r.review ? ` (${r.review})` : ''}`));
   if (!gated.length && !prs.length) out.push('  nothing');
   out.push('', `REVIEW QUEUE ${prs.length}/${cfg.limits.review_queue_max}${prs.length >= cfg.limits.review_queue_max ? '  FULL: new work is refused' : ''}`);
@@ -143,7 +152,10 @@ async function main(argv) {
   const maybeRun = () => (runId && fs.existsSync(runs.runDir(root, runId)) ? run() : null);
 
   switch (cmd) {
-    case 'config': return print(loadConfig(root));
+    case 'config': return print(sub === 'paths' ? configPaths(root) : loadConfig(root));
+    case 'init-mode':
+      if (sub !== 'team') throw new FactoryError('usage: init-mode team');
+      return print(init.initTeam(root));
     case 'init-scan': return print(init.scan(root));
     case 'init-write': {
       const report = init.write(root, answersFrom(flags.answers));
@@ -169,6 +181,7 @@ async function main(argv) {
         const stop = runs.checkStop(root);
         settle(root);
         if (stop.length) throw new FactoryError(`STOP: ${stop.join('; ')}`, 2);
+        requirePolicy(root, { unattended: !!flags.unattended });
         const created = runs.newRun(root, {
           task: typeof flags.task === 'string' ? flags.task : more[0],
           issue: flags.issue ? Number(String(flags.issue).replace('#', '')) : undefined,
@@ -179,6 +192,10 @@ async function main(argv) {
       }
       if (sub === 'list') return print(runs.listRuns(root).map((r) => ({ id: r.id, status: r.status, task: r.task, pr: r.pr })));
       if (sub === 'use') { runs.setCurrent(root, more[0]); return print(`current run: ${more[0]}`); }
+      if (sub === 'policy' && more[0] === 'accept') {
+        const files = runs.acceptPolicy(root, run());
+        return print(files.length ? `policy accepted: ${files.join(', ')}` : 'policy unchanged');
+      }
       if (sub === 'sync') { runs.syncRuns(root); settle(root); return print('synced'); }
       if (sub === 'show') return print(run());
       if (sub === 'next') {
@@ -227,7 +244,7 @@ async function main(argv) {
 
     case 'revise': {
       if (!flags.pr && typeof flags.run !== 'string') throw new FactoryError('usage: revise --pr <number> | revise --run <id>');
-      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended }) : reviseLocal(root, flags.run);
+      const r = flags.pr ? revisePr(root, flags.pr, { unattended: !!flags.unattended, beforeCreate: () => requirePolicy(root, { unattended: !!flags.unattended }) }) : reviseLocal(root, flags.run);
       return print(runs.nextAction(root, r));
     }
 

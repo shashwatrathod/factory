@@ -13,8 +13,9 @@ Arguments: `$ARGUMENTS`
 
 ## Start
 
-1. If `.factory/factory.yaml` is missing, tell the user to run `{{CMD:init}}` and stop.
-2. Read `docs/factory/CHARTER.md`.
+1. `factoryctl config paths` prints where the policy files are (`charter`, `config`, `decisions`) and the
+   mode. If the file named by `config` is missing, tell the user to run `{{CMD:init}}` and stop.
+2. Read the file named by `charter`.
 3. Create the run:
    - `#123` → `factoryctl run new --issue 123`
    - free text → `factoryctl run new --task "<text>"`
@@ -57,10 +58,16 @@ is missing: do that work, never force it. Pass `feedback` to the agent when pres
 
 **`done`** — go to Finish.
 
+**Policy changed** — a gate, verdict or stage command that answers `policy changed since this run started` has
+done nothing. Show the user the difference between the named files and the copy in `<run_dir>/policy/`. Only when
+they approve it: `factoryctl run policy accept` (the harness asks them to confirm). Verify and critique then run
+again. Never restore or edit the files yourself. Unattended: run `factoryctl run park` and go to Finish.
+
 ## Delegating
 
 Spawn agents with {{SPAWNER}}. A new agent knows nothing about this conversation, so its prompt must
-contain: the task, the run directory, the worktree path, the slice, any human feedback, and the exact
+contain: the task, the run directory, the worktree path, the slice, any human feedback, the `charter` and
+`config` paths that `run next` gave (both are in the main checkout, not in the worktree), and the exact
 factoryctl command written out in full (`{{CTL}}`).
 
 Start every agent prompt with the line `FACTORY_RUN=<run id>` (the id `run new` printed). The factory's
