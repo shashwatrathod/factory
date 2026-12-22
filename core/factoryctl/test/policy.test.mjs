@@ -351,6 +351,99 @@ test('B-25 status says when a parked run waits for a policy decision', (t) => {
   assert.equal(runs.loadRun(root, run.id).status, 'running');
 });
 
+test('B-27 after an accept during revise, a later verify stage records and the run finishes', (t) => {
+  const root = provable(t);
+  const run = verified(root);
+  for (const s of run.stages) if (['triage', 'architect', 'spec', 'pr'].includes(s.id)) s.status = 'ok';
+  run.pr = 'local:x';
+  runs.saveRun(root, run);
+  runs.trigger(root, run, 'changes_requested');
+  runs.startStage(root, run, 'revise');
+  change(root, '.factory/CHARTER.md');
+  runs.acceptPolicy(root, run);
+  assert.throws(() => recordVerdict(root, run, 'verify', 'REJECT', ''), /Start the revise stage again/);
+  assert.equal(runs.nextAction(root, run).stage, 'verify');
+  runs.startStage(root, run, 'verify');
+  edit(run);
+  verify(root, run);
+  runs.endStage(root, run, 'verify');
+  assert.equal(runs.nextAction(root, run).stage, 'revise');
+  runs.endStage(root, run, 'revise');
+  assert.deepEqual([stage(run, 'pr').status, stage(run, 'revise').status], ['ok', 'ok']);
+  assert.equal(runs.nextAction(root, run).action, 'done');
+});
+
+/**
+ * Follows `run next` as the orchestrator does, through a revision, and has the human accept a policy change once:
+ * while `at` is running (then the stage is left, or `continued` by whoever was already at work) or just after it.
+ */
+function walk(root, at, when) {
+  let run = runs.newRun(root, { task: 'feature', arch: true });
+  write(runs.runDir(root, run.id), 'arch/ARCHITECTURE.md', 'design');
+  write(runs.runDir(root, run.id), 'spec/SPEC.md', 'spec');
+  let accepted = false;
+  let revised = false;
+  let round = 0;
+  const accept = () => {
+    accepted = true;
+    change(root, '.factory/CHARTER.md');
+    runs.acceptPolicy(root, run);
+  };
+  const review = (id) => {
+    runGates(root, 'full', run, { echo: false });
+    if (id === 'verify') revertCheck(root, run);
+    recordVerdict(root, run, id, 'ACCEPT', 'ok');
+  };
+  const work = {
+    implement: () => { edit(run); runGates(root, 'full', run, { echo: false }); },
+    verify: () => review('verify'),
+    critique: () => review('critique'),
+    pr: () => { run.pr = 'local:x'; runs.saveRun(root, run); },
+    revise: () => {
+      write(run.worktree, 'src/feature.txt', `revised ${++round}`);
+      review('verify');
+      review('critique');
+    },
+  };
+  for (let step = 0; step < 40; step++) {
+    const next = runs.nextAction(root, run);
+    if (next.action === 'await_gate') { runs.decideGate(root, run.id, next.gate, 'approve'); continue; }
+    if (next.action === 'done' && !revised) { revised = true; runs.trigger(root, run, 'changes_requested'); continue; }
+    if (next.action === 'done') return { run, accepted };
+    assert.equal(next.action, 'stage', JSON.stringify(next));
+    const id = next.stage;
+    if (id === 'implement') claim(root, run);
+    runs.startStage(root, run, id);
+    const now = !accepted && id === at;
+    if (now && when !== 'done') {
+      accept();
+      if (when === 'left') continue;
+    }
+    try {
+      work[id]?.();
+      runs.endStage(root, run, id);
+    } catch (e) {
+      // Only work that was under way at the accept may be refused.
+      assert.ok(now && when === 'continued', `${at} ${when}, at ${id}: ${e.message}`);
+      continue;
+    }
+    if (now && when === 'done') accept();
+  }
+  assert.fail(`${at} ${when}: stuck, next is ${JSON.stringify(runs.nextAction(root, run))}`);
+}
+
+test('B-27 an accept at any stage leaves the run able to finish', (t) => {
+  for (const at of ['triage', 'architect', 'spec', 'implement', 'verify', 'critique', 'pr', 'revise']) {
+    for (const when of ['left', 'continued', 'done']) {
+      const root = provable(t);
+      loadBearing(root);
+      const { run, accepted } = walk(root, at, when);
+      assert.ok(accepted, `${at} ${when}`);
+      for (const id of ['verify', 'critique', 'pr', 'revise']) assert.equal(stage(run, id).status, 'ok', `${at} ${when}: ${id}`);
+    }
+  }
+});
+
 test('B-28 accept needs a human', (t) => {
   const root = factory(t);
   const run = newRun(root);

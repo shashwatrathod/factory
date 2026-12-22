@@ -52,7 +52,10 @@ Each run keeps a copy of the charter and config in `<run_dir>/policy/`. If a liv
 `gates`, `revert-check`, `verdict` and `run stage start|end` for implement, revise, verify, critique and pr refuse, in both
 modes. Restore the file, or have a human run `factoryctl run policy accept [--run <id>]`: it replaces the copy, clears the
 gate result, revert-check and verdicts, and sets finished verify and critique stages back to pending. Each run is accepted
-on its own. Runs started before this check have no copy and are not checked. Edits to the sandbox Dockerfile are not caught.
+on its own. A verify or critique that was at work during the accept cannot record a verdict: start its stage (or revise)
+again. A finished run (`pr_open`, `done` or `failed`) does not stop `gates`: they run, and nothing is recorded on it.
+Starting one of those stages on it, as a revision does, is still checked. Runs started before this check have no copy and
+are not checked. Edits to the sandbox Dockerfile are not caught.
 
 ## Several repositories
 

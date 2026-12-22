@@ -7941,8 +7941,10 @@ function reloadForEvidence(root, run) {
   Object.assign(run, fresh);
 }
 function refuseOvertakenReview(run, id) {
-  if (run.stages.some((s) => s.overtaken && s.status === "running" && (s.id === id || s.id === "revise"))) {
-    throw new FactoryError(`${OVERTAKEN} (start the stage again)`, 2);
+  const running = (name) => run.stages.find((s) => s.id === name && s.status === "running");
+  const stage = running(id) || running("revise");
+  if (stage?.overtaken) {
+    throw new FactoryError(`policy was accepted while this was under way; nothing was recorded. Start the ${stage.id} stage again (run stage start ${stage.id}), then the reviewer`, 2);
   }
 }
 var CHECKED_STAGES = ["implement", "revise", "verify", "critique", "pr"];
