@@ -8,7 +8,8 @@ Run factoryctl as: `node "${CLAUDE_PLUGIN_ROOT}/bin/factoryctl.mjs"`.
 Start `factoryctl dashboard` in the background (add `--port <n>` if asked or the port is taken).
 Use Bash with `run_in_background: true`.
 Read the URL it prints (it is also in `.factory/dashboard.json`) and give it to the user, including the
-`?t=` token: the URL opens the board. It listens on localhost only. The server stops when this session's background task stops;
+`?t=` token: the URL opens Runs. The sidebar also has Inbox (what needs the user) and Agents (a time lane per
+working agent); clicking a run opens its panel, with approve and request changes. It listens on localhost only. The server stops when this session's background task stops;
 `factoryctl dashboard` in a normal terminal keeps it running.
 
 To see every registered repository on one page, start `factoryctl dashboard --all` instead (same URL form, no

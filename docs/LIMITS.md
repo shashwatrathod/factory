@@ -30,6 +30,11 @@
   another event arrives in the run. Antigravity writes no transcripts, so it has no cost data. On a
   subscription the figure shows relative spend, not what you are billed.
 - **Card time is agent work plus time waiting on you.** A pause in between (a usage limit, a night away) is not counted, so it can be much shorter than the time between a task's first and last event.
+- **An agent started again shows only its latest stretch**, in its lane, its time and the card's time.
+- **The Agents view is partial.** It shows up to 6 running runs, and lanes have activity marks only for a run's last 300
+  events.
+- **The dashboard is dark only** and has no list view, command menu or keyboard shortcut set. The Log tab shows only the
+  `.log` files in a run's `logs/` directory.
 - **Cost on a card can lag.** The dashboard refreshes a run's cost while a browser is open: running runs first, then any run that has no cost summary yet, once. Without a browser open nothing refreshes it; `factoryctl cost` does.
 - **The model on a finished agent is the one on its last message.** An agent that switched models mid-run shows only the last. `cost` still prices every message with its own model.
 - **Claude trailers are refused by the hook, not by git.** `git.ai_trailers: block` refuses a `git commit` or `gh pr create|edit` command whose text carries a Claude trailer or footer. A trailer added some other way (an editor, a commit template, `--amend` without a message) is not seen.

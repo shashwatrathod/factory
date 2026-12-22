@@ -30,7 +30,28 @@ repositories in `~/.factory/projects.json` (set `FACTORY_HOME` to use another di
 repository it runs in. `factoryctl dashboard --all [--port <n>]` serves every listed repository. The file
 holds absolute local paths, and one token reaches the runs of every listed repository.
 
-### The central page
+### The dashboard page
+
+Open it with `/factory:dashboard` (Antigravity: `/factory-dashboard`), or run `factoryctl dashboard [--port <n>]` in the
+repository and open the URL it prints. It listens on localhost only and the URL carries a token; after a restart, use the
+new URL. The page is dark only.
+
+The sidebar has three views for a project. The address names the view and the open run (`#v=agents&run=<id>`).
+
+- **Runs** (the start page): one card per run, in pipeline-stage columns.
+- **Inbox**: what needs you (approvals, questions, stopped runs, pull requests to review), with the run beside the
+  list. A run waiting with nothing to approve says to answer the questions or resume in Claude Code.
+- **Agents**: one time lane per agent for up to 6 running runs, quiet runs first. While a run is running it asks the
+  server again every 30 seconds, and ages and bars move on each second.
+
+Clicking a card or row opens the run panel, with the tabs Agents, Documents, Gates, Cost and Log. Approve and Request
+changes are at its foot; Escape closes it when it lies over the page. Documents lists the run's markdown files. Log shows
+the run's events, its containers and the `.log` files in the run's `logs/` directory; other files there are not shown.
+
+There is no list view, command menu, keyboard shortcut set or new Costs page. "Costs" opens the estimate view described
+below.
+
+### One project or several
 
 `dashboard` and `dashboard --all` serve the same page files: `/` and `/board.html` are the board. The older
 classic page was removed, so `index.html`, `app.js` and `styles.css` answer 404. Documents render as markdown in
@@ -47,8 +68,8 @@ both modes.
 - A decision made in a project's view is written to that project. It starts `dashboard.resume_command` only when that
   repository's config has `dashboard.allow_resume: true`, which is the default under `factoryctl dashboard` and not under `dashboard --all`.
 - The board shows the newest 20 finished runs. "Show" beside "N older runs hidden" loads the rest.
-- The drawer's Log tab lists the running containers when you open "Containers".
-- Click an agent in the drawer's Agents tab to see what it was asked, what it did (the last 200 tool uses), the files it
+- The run panel's Log tab lists the running containers when you open "Containers".
+- Click an agent in the run panel's Agents tab, or its row in the Agents view, to see what it was asked, what it did (the last 200 tool uses), the files it
   touched and its final report. The text is read from the agent's Claude Code transcript only on that click, only from a
   path listed in the run's `cost/state.json`, and only under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`).
   Claude Code deletes old transcripts; the panel then says why it is empty and shows the Agent-call description instead.

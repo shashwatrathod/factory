@@ -162,8 +162,12 @@ function liveOf(agents, events, { status, stage, now }) {
     const last = events.at(-1);
     return { text: on ? `${stage || 'run'} · last activity ${last ? minutesSince(last.ts, now) : 0} min ago` : null, running: 0, total: 0, stale: 0, mode: 'stage' };
   }
-  let scope = agents.filter((a) => a.stage === stage);
-  if (!scope.length) scope = agents.filter((a) => a.state === 'running' || a.state === 'stale');
+  // The current stage's agents, and any working or quiet one whatever its stage: a resumed agent keeps its first.
+  // When none of the current stage's is one of those, only the others count.
+  const busy = (a) => a.state === 'running' || a.state === 'stale';
+  const own = agents.filter((a) => a.stage === stage);
+  let scope = own;
+  if (agents.some(busy)) scope = agents.filter(own.some(busy) ? (a) => a.stage === stage || busy(a) : busy);
   const of = (state) => scope.filter((a) => a.state === state);
   const [running, stale] = [of('running'), of('stale')];
   const group = (role) => { const n = scope.filter((a) => a.role === role).length; return n > 1 ? `${n} ${role}s` : role; };

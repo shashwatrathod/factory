@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { renderAgents, agentWords, agentRows } from '../dashboard/agents.js';
 import { renderDrawer, createDrawer, newUi } from '../dashboard/drawer.js';
 import { renderMenu, parseAddress } from '../dashboard/shell.js';
-import { buildAgents } from '../dashboard/board-model.js';
+import { buildAgents, buildCard } from '../dashboard/board-model.js';
 import { inboxOrder, renderNeeds, renderColumns } from '../dashboard/board.js';
 import { buildOverview, renderOverview } from '../dashboard/projects.js';
 
@@ -123,6 +123,22 @@ test('ui review: an agent started again is working again', () => {
   assert.deepEqual([a.state, a.ended, a.started, a.ms, a.status], ['running', null, at(2), 0, 'Build it']);
   const stopped = build([...events, hook('SubagentStop', at(1))]);
   assert.deepEqual([stopped.state, stopped.ended, stopped.ms], ['done', at(1), 60000]);
+});
+
+test('ui review: an agent resumed in a later stage is counted on the card', () => {
+  const hook = (type, ts, id, name) => ({ type: `hook.${type}`, ts, agent: `factory-${name}`, agent_id: id });
+  const stage = (ts, id) => ({ type: 'stage.start', ts, stage: id });
+  const events = [
+    stage(at(60), 'implement'), hook('SubagentStart', at(59), 'i', 'implementer'), hook('SubagentStop', at(40), 'i', 'implementer'),
+    stage(at(39), 'verify'), hook('SubagentStart', at(38), 'v', 'verifier'), hook('SubagentStop', at(30), 'v', 'verifier'),
+    hook('SubagentStart', at(2), 'i', 'implementer'),
+  ];
+  const run = { id: 'r1', task: 'Fix it', status: 'running', created: at(60), stages: [{ id: 'implement', status: 'ok' }, { id: 'verify', status: 'running' }] };
+  const live = (list, now = NOW) => buildCard({ run, events: list, columns: board().columns }, new Date(now)).live;
+  assert.deepEqual(live(events), { text: 'implementer running', running: 1, total: 1, stale: 0, mode: 'agents' });
+  assert.deepEqual(live(events, at(-15)), { text: 'implementer: no signal for 17 min', running: 0, total: 1, stale: 1, mode: 'agents' });
+  const both = live([...events, hook('SubagentStart', at(1), 'w', 'verifier')]);
+  assert.deepEqual([both.running, both.total, both.text], [2, 3, 'implementer + 2 verifiers, 2 running']);
 });
 
 test('ui review: a waiting run with nothing to approve is in Inbox and its count', () => {

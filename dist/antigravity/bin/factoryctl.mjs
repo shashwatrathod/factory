@@ -9800,8 +9800,10 @@ function liveOf(agents, events2, { status, stage, now: now2 }) {
     const last = events2.at(-1);
     return { text: on ? `${stage || "run"} \xB7 last activity ${last ? minutesSince(last.ts, now2) : 0} min ago` : null, running: 0, total: 0, stale: 0, mode: "stage" };
   }
-  let scope = agents.filter((a) => a.stage === stage);
-  if (!scope.length) scope = agents.filter((a) => a.state === "running" || a.state === "stale");
+  const busy = (a) => a.state === "running" || a.state === "stale";
+  const own = agents.filter((a) => a.stage === stage);
+  let scope = own;
+  if (agents.some(busy)) scope = agents.filter(own.some(busy) ? (a) => a.stage === stage || busy(a) : busy);
   const of = (state) => scope.filter((a) => a.state === state);
   const [running, stale] = [of("running"), of("stale")];
   const group = (role) => {
