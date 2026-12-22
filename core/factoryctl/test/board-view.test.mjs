@@ -91,13 +91,14 @@ test('board B-22 renderBoard content', () => {
   assert.ok(html.includes('3 proposers, 1 running'), 'live line');
   assert.ok(html.includes('Recommend a new board page') && html.includes('arch/ARCHITECTURE.md'), 'status line and its source');
   assert.ok(html.includes('$0.1234 · estimate'));
-  assert.match(html, /\$0\.1234 · estimate<\/span>\s*<span class="mark">partial</);
+  assert.match(html, /title="\$0\.1234 · estimate[^"]*">~\$0\.12<\/span>\s*<span class="mark">partial</);
   assert.match(html, /class="mark stale"[^>]*>may be out of date</);
   assert.ok(html.includes('$2.0000 · estimate'));
   assert.equal((html.match(/partial/g) || []).length, 1, 'a full-coverage cost has no partial marker');
   assert.equal((html.match(/may be out of date/g) || []).length, 1);
   assert.match(html, /<article class="card blocked"[^>]*data-run="c"/);
-  assert.match(html, /<span class="chip rej">blocked<\/span>/);
+  assert.match(html, /Stopped: gate_misconfigured: test/);
+  assert.match(html, /aria-label="Stopped"/);
   assert.match(html, /<article class="card active"/);
   assert.ok(html.includes('1h 00m'), 'elapsed time from server_now');
 
@@ -133,7 +134,7 @@ test('board B-22 an unknown cost is not shown as zero', () => {
   const one = (cost, cost_refresh = null) => renderBoard(board({ cards: [card({ cost, cost_refresh })] }), ctx);
   const unknown = one({ usd: null, coverage: 'partial', as_of: 'x', generated: NOW, estimate: true }, { state: 'failed', at: NOW, error: '<b>x</b>' });
   assert.ok(!unknown.includes('$0.0000'), 'null usd is not $0.0000');
-  assert.match(unknown, /cost unknown · estimate<\/span>\s*<span class="mark">partial</);
+  assert.match(unknown, />cost unknown<\/span>\s*<span class="mark">partial</);
   assert.ok(unknown.includes('may be out of date'));
   assert.ok(!unknown.includes('<b>x</b>'));
   for (const usd of [undefined, 'n/a']) assert.ok(!one({ usd, coverage: 'full' }).includes('$0.0000'), String(usd));

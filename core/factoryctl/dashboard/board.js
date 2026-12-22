@@ -6,11 +6,14 @@
 import { titleOf } from './board-model.js';
 import { createDrawer } from './drawer.js';
 import { createEconomics } from './economics.js';
+import { glyph } from './icons.js';
 import { apiBaseFor, buildNav, loadProjects, parseHash, renderNav, viewOf } from './nav.js';
 import { buildOverview, loadBoards, renderOverview } from './projects.js';
+import { errorText, formatAddress, parseAddress, renderMenu, stoppedText, tabTitle } from './shell.js';
 
 const MIN_GAP_MS = 1000;
-const CHIPS = ['gate', 'verifier', 'critic'];
+const CHIPS = [['gate', 'Gate'], ['verifier', 'Verifier'], ['critic', 'Critic']];
+const CHECK_GLYPHS = { PASS: 'ok', REJECT: 'rejected', skipped: 'skip' };
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -36,7 +39,6 @@ export function duration(n) {
 
 // ---- rendering ---------------------------------------------------------------------------------
 
-const chip = (text, cls = '') => `<span class="chip${cls ? ` ${cls}` : ''}">${esc(text)}</span>`;
 /** The page's clock in ms: `ctx.now` (ms), else the server's own time. */
 const nowOf = (board, ctx) => ctx?.now ?? (ms(board.server_now) || Date.now());
 const heading = (c) => `${c.issue ? `#${esc(c.issue)} ` : ''}${esc(c.title)}`;
@@ -47,7 +49,8 @@ function costHtml(cost, refresh) {
   if (cost.error) return `<span class="mark bad">cost unavailable: ${esc(cost.error)}</span>`;
   // null means unknown (no transcripts, or only unpriced models); a real 0 is still $0.0000.
   const known = typeof cost.usd === 'number' && Number.isFinite(cost.usd);
-  const out = [`<span class="cost">${known ? `$${cost.usd.toFixed(4)}` : 'cost unknown'} · estimate</span>`];
+  const tip = `${known ? `$${cost.usd.toFixed(4)}` : 'no price known'} · estimate${cost.as_of ? ` · prices as of ${cost.as_of}` : ''}`;
+  const out = [`<span class="cost" title="${esc(tip)}">${known ? `~$${cost.usd.toFixed(2)}` : 'cost unknown'}</span>`];
   if (cost.coverage !== 'full') out.push('<span class="mark">partial</span>');
   if (refresh && ['timeout', 'failed'].includes(refresh.state)) out.push(`<span class="mark stale" title="${esc(refresh.error)}">may be out of date</span>`);
   return out.join(' ');
@@ -67,30 +70,55 @@ function timeHtml(c, now) {
   return `<span class="time" data-since="${esc(c.started)}">${duration(now - ms(c.started))}</span>`;
 }
 
-/** One card. The chips are those of the card's current round (the last entry for its slice). */
-export function renderCard(c, now) {
+/** The card's glyph and its one live line: `[kind, accessible name, text]`. */
+function liveState(c) {
+  const text = c.live?.text;
+  if (c.state === 'waiting') return ['need', 'Needs you', text || (c.needs?.gate ? `Approve the ${c.needs.gate}` : 'Waiting for you')];
+  if (c.state === 'pr') return ['pr', 'Needs your review', text || 'Review the pull request'];
+  if (c.state === 'blocked' || c.state === 'failed') return ['blocked', 'Stopped', text || (c.needs?.reason ? `Stopped: ${c.needs.reason}` : 'Stopped')];
+  if (c.live?.running > 0) return ['running', 'Running', text || 'Running'];
+  if (c.live?.stale > 0) return ['quiet', 'No signal', text || 'No signal'];
+  return ['idle', 'No agent running', text || 'No agent running'];
+}
+
+/** The checks of the card's current round (the last entry for its slice), each told apart by shape. */
+function checksHtml(c) {
   const rounds = (c.chips || []).filter((x) => x.slice === c.slice);
   const current = rounds.at(-1) || (c.chips || []).at(-1);
-  const results = current ? CHIPS.map((k) => {
-    const r = current[k]?.result || 'pending';
-    return chip(`${k} ${r}`, r === 'PASS' ? 'pass' : r === 'REJECT' ? 'rej' : 'pend');
-  }).join('') : '';
-  const marks = [
-    c.stage ? chip(c.stage) : '',
-    c.slices > 1 ? chip(`slice ${c.slice}/${c.slices}`) : '',
-    c.round > 1 ? chip(`round ${c.round}`, 'rej') : '',
-    c.revision ? chip(`revision ${c.revision}`) : '',
-    c.state === 'waiting' || c.state === 'pr' ? chip('● needs you', 'amber') : '',
-    c.state === 'blocked' || c.state === 'failed' ? chip(c.state, 'rej') : '',
+  if (!current) return '';
+  return CHIPS.map(([key, label]) => {
+    const r = current[key]?.result || 'pending';
+    const name = esc(`${key} ${r}`);
+    return `<span class="chk ${esc(r)}" role="img" aria-label="${name}" title="${name}">${glyph(CHECK_GLYPHS[r] || 'wait')}${label}</span>`;
+  }).join('');
+}
+
+const titleButton = (id, html) => `<button type="button" class="hit title" data-k="r-${esc(id)}">${html}</button>`;
+
+/**
+ * One card. The title is its only button, and covers it. `frac` is the run's place in the pipeline (0 to 1),
+ * `selected` marks the card whose run is open.
+ */
+export function renderCard(c, now, { selected = false, frac } = {}) {
+  const tags = [
+    c.issue ? `<span>#${esc(c.issue)}</span>` : '',
+    c.slices > 1 ? `<span class="tag">slice ${esc(c.slice)}/${esc(c.slices)}</span>` : '',
+    c.round > 1 ? `<span class="tag">round ${esc(c.round)}</span>` : '',
+    c.revision ? `<span class="tag">revision ${esc(c.revision)}</span>` : '',
   ].join('');
-  const line = c.status_line?.text ? `<div class="status"><span class="from">${esc(c.status_line.from)}</span>: ${esc(c.status_line.text)}</div>` : '';
-  return `<article class="card ${esc(c.state)}" data-run="${esc(c.id)}" tabindex="0">
-<b class="title">${heading(c)}</b>
-<div class="row">${marks}</div>
-${c.live?.text ? `<div class="live">${esc(c.live.text)}</div>` : ''}
-<div class="row">${results}</div>
-<div class="row">${timeHtml(c, now)}${costHtml(c.cost, c.cost_refresh)}</div>
-${line}</article>`;
+  const done = c.state === 'done';
+  let live = '';
+  let summary = '';
+  if (!done) {
+    const [kind, name, text] = liveState(c);
+    live = `<div class="line live">${glyph(kind, name, frac)}<span class="msg">${esc(text)}</span></div>`;
+    if (c.status_line?.text) summary = `<p class="sum" title="${esc(c.status_line.from)}">${esc(c.status_line.text)}</p>`;
+  }
+  return `<article class="card ${esc(c.state)}${selected ? ' sel' : ''}" data-run="${esc(c.id)}">
+<div class="line">${done ? glyph('done', 'Done') : ''}${tags}<span class="r">${timeHtml(c, now)}</span></div>
+${titleButton(c.id, esc(c.title))}
+${live}${summary}
+<div class="line meta">${done ? '' : checksHtml(c)}<span class="r">${costHtml(c.cost, c.cost_refresh)}</span></div></article>`;
 }
 
 /**
@@ -104,7 +132,7 @@ function olderHtml(board, older) {
     return older.runs
       .filter((r) => r.status === 'done' && !shown.has(r.id))
       .sort((a, b) => String(b.created).localeCompare(String(a.created)))
-      .map((r) => `<article class="card older-run" data-run="${esc(r.id)}" tabindex="0"><b class="title">${heading({ issue: r.issue, title: titleOf(r.task) })}</b><div class="row">${costHtml(r.cost)}</div></article>`)
+      .map((r) => `<article class="card older-run" data-run="${esc(r.id)}">${titleButton(r.id, heading({ issue: r.issue, title: titleOf(r.task) }))}<div class="line">${costHtml(r.cost)}</div></article>`)
       .join('\n');
   }
   const count = `<p class="older">${board.hidden_done} older run${board.hidden_done === 1 ? '' : 's'} hidden`;
@@ -119,10 +147,17 @@ export function renderColumns(board, ctx = {}) {
   const now = nowOf(board, ctx);
   const cards = board.cards || [];
   const older = olderHtml(board, ctx.older);
-  const cols = (board.columns || []).map((col) => `<section class="col${col.dimmed ? ' dimmed' : ''}" data-col="${esc(col.id)}">
+  const all = board.columns || [];
+  const cols = all.map((col, i) => {
+    const own = cards.filter((c) => c.column === col.id).map((c) => renderCard(c, now, { selected: c.id === ctx.selected, frac: (i + 0.5) / all.length })).join('\n');
+    const body = own + (col.kind === 'done' ? older : '');
+    // An empty column is a narrow rail, so the whole pipeline stays in sight.
+    const rail = body ? '' : ` data-rail="1"${col.dimmed ? ' title="Skipped on every run"' : ''}`;
+    return `<section class="col${col.dimmed ? ' dimmed' : ''}" data-col="${esc(col.id)}"${rail}>
 <h3>${esc(col.label)} <span class="count">${esc(col.count)}</span>${col.role ? `<small>${esc(col.role)} · ${esc(col.model ?? '—')}</small>` : ''}</h3>
-${cards.filter((c) => c.column === col.id).map((c) => renderCard(c, now)).join('\n')}${col.kind === 'done' ? older : ''}</section>`);
-  const empty = !cards.length && !board.hidden_done ? '<p class="empty">No runs yet. Start one with /factory:run.</p>' : '';
+${body}</section>`;
+  });
+  const empty = !cards.length && !board.hidden_done ? '<p class="empty">No runs yet. Start one from Claude Code with /factory:run.</p>' : '';
   return empty + cols.join('\n');
 }
 
@@ -152,11 +187,13 @@ export function renderNeeds(board, ctx = {}) {
   return list.length ? `<b class="amber">Needs you (${list.length})</b>\n${list.map((c) => needHtml(c, ctx)).join('\n')}` : '';
 }
 
-/** Repo and review queue. */
+const brand = (name) => `<h1><span class="mark-brand" aria-hidden="true"></span>${esc(name)}</h1>`;
+
+/** The project name and the review queue, which the sidebar shows at its two ends. */
 export function renderHead(board) {
   const queue = (board.cards || []).filter((c) => c.status === 'pr_open').length;
-  return `<h1>Factory <span>${esc(board.repo)}</span></h1>
-${board.review_queue_max === null || board.review_queue_max === undefined ? '' : chip(`review queue ${queue}/${board.review_queue_max}`)}`;
+  return `${brand(board.repo)}
+${board.review_queue_max === null || board.review_queue_max === undefined ? '' : `<span class="queue">review queue ${queue}/${esc(board.review_queue_max)}</span>`}`;
 }
 
 export function renderBanner(board) {
@@ -175,7 +212,16 @@ export function paint(board, ctx, regions, activeTag) {
   regions.head.innerHTML = renderHead(board);
   regions.banner.innerHTML = renderBanner(board);
   if (!shouldHoldRender(activeTag)) regions.needs.innerHTML = renderNeeds(board, ctx);
-  regions.cols.innerHTML = renderColumns(board, ctx);
+  drawColumns(regions.cols, board, ctx);
+}
+
+/** Redraws the columns; `ctx.focused` is the `data-k` that had focus, which the same run's title gets back. */
+function drawColumns(el, board, ctx) {
+  el.innerHTML = renderColumns(board, ctx);
+  if (!ctx.focused) return;
+  for (const node of el.querySelectorAll?.('[data-k]') || []) {
+    if (node.dataset.k === ctx.focused) { node.focus({ preventScroll: true }); return; }
+  }
 }
 
 // ---- requests and decisions -----------------------------------------------------------------------
@@ -262,7 +308,7 @@ export function createRefetcher({ apiBase, fetchBoard, fetchRun, onError = () =>
 
 /**
  * One board page on one `apiBase`: fetches the board, listens to `<apiBase>/events`, posts decisions.
- * `view` is `{board(b), run(detail), older(state), error(msg), live(text), closeDrawer()}` (`run` and `older` are optional). After `stop()` it makes no request and draws nothing.
+ * `view` is `{board(b), run(detail), runError(id, msg), older(state), error(msg), live(text), closeDrawer()}` (`run`, `runError` and `older` are optional). After `stop()` it makes no request and draws nothing.
  * `load(api)` replaces the board fetch (the All-projects view loads the project list and every board).
  */
 export function createController({ apiBase, token = '', fetchFn, EventSourceCtor, view, drafts, now, setTimeout: later, clearTimeout: cancel, load }) {
@@ -277,7 +323,14 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
       view.error('');
     },
     fetchRun: async (id) => {
-      const detail = await api(`${apiBase}/runs/${encodeURIComponent(id)}`);
+      let detail;
+      try {
+        detail = await api(`${apiBase}/runs/${encodeURIComponent(id)}`);
+      } catch (e) {
+        if (!view.runError) throw e;
+        if (!stopped) view.runError(id, e.message);
+        return;
+      }
       if (!stopped) view.run?.(detail);
     },
     onError: (e) => view.error(e.message),
@@ -292,11 +345,11 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
       source.onerror = () => { if (!stopped) view.live('disconnected'); };
     },
     decide: async (run, gate, decision) => !stopped && decide({ apiBase, run, gate, decision, drafts, api, banner: (m) => view.error(m), refetch: refetch.poke, stopped: () => stopped }),
-    /** Every run, however old: asked only when the operator presses Show or Try again. */
-    async showOlder() {
+    /** Every run, however old: asked when the operator presses Show or Try again, and `quiet`ly to bring that list up to date. */
+    async showOlder(quiet = false) {
       if (stopped || askingOlder) return;
       askingOlder = true;
-      view.older?.({ state: 'loading' });
+      if (!quiet) view.older?.({ state: 'loading' });
       let out;
       try { out = { state: 'loaded', runs: (await api(`${apiBase}/runs`)).runs || [] }; } catch (e) { out = { state: 'error', error: e.message }; }
       askingOlder = false;
@@ -320,8 +373,22 @@ const tokenOf = () => new URLSearchParams(location.search).get('t') || '';
 
 /** Empties the page regions a view drew into, so the next view starts clean. */
 function clearPage() {
-  for (const id of ['head', 'banner', 'needs', 'cols']) $(id).innerHTML = '';
-  $('error').hidden = true;
+  for (const id of ['head', 'menu', 'banner', 'needs', 'cols']) $(id).innerHTML = '';
+  for (const id of ['error', 'stopped']) $(id).hidden = true;
+}
+
+/** The parts every view shares: the error bar, and the connection state in the sidebar and above the content. */
+function showError(message) {
+  $('error').textContent = errorText(message);
+  $('error').hidden = !message;
+}
+
+/** `at` is when the shown content was made, or null before there is any. */
+function showLive(state, at) {
+  const lost = state === 'disconnected';
+  $('live').textContent = lost ? 'Disconnected, retrying' : 'Live';
+  $('stopped').textContent = lost && at !== null ? stoppedText(at) : '';
+  $('stopped').hidden = !(lost && at !== null);
 }
 
 /**
@@ -344,23 +411,52 @@ function mountEconomics({ apiBase, api, all = false }) {
   el.addEventListener('keydown', keys);
   return {
     refresh: econ.refresh,
+    close: econ.close,
     stop() { btn.removeEventListener('click', open); el.removeEventListener('click', click); el.removeEventListener('keydown', keys); econ.stop(); btn.hidden = true; },
   };
 }
 
-/** Wires the DOM for one project's `apiBase`; returns a function that stops it and clears what it drew. */
+/**
+ * Wires the DOM for one project's `apiBase`; returns `{ go, stop }`. `go(run)` opens or closes the panel to match the
+ * address, `stop()` stops the view and clears what it drew.
+ */
 function mountProject(apiBase) {
   const token = tokenOf();
+  const project = projectOf(apiBase);
   const drafts = (window.factoryDrafts ||= {});
   const regions = { head: $('head'), banner: $('banner'), needs: $('needs'), cols: $('cols') };
   regions.cols.className = 'board';
-  let [offset, ctl, last, older] = [0, null, null, undefined];
+  regions.cols.innerHTML = '<p class="empty">Loading runs</p>';
+  $('title').textContent = 'Runs';
+  $('menu').innerHTML = renderMenu({ project });
+  let [offset, ctl, last, older, selected, asked, asking] = [0, null, null, undefined, null, 0, false];
+  const context = () => ({ apiBase, token, drafts, older, selected, focused: document.activeElement?.dataset?.k });
+  const redraw = () => { if (last) drawColumns(regions.cols, last, { ...context(), now: Date.now() + offset }); };
+  const showOlder = async (quiet) => {
+    if (asking) return;
+    [asking, asked] = [true, last?.hidden_done ?? 0];
+    await ctl.showOlder(quiet);
+    asking = false;
+  };
+  /** Keeps the address, the selected card and the refetched run in step with the panel. */
+  const setRun = (id) => {
+    selected = id;
+    if (id) ctl.openRun(id); else ctl.closeRun();
+    const hash = formatAddress({ project, run: id });
+    if (location.hash !== hash) location.hash = hash;
+    redraw();
+  };
+  const openRun = (id) => {
+    if (id === selected) return;
+    drawer.open(id);
+    setRun(id);
+  };
   const el = Object.assign(document.createElement('aside'), { id: 'drawer', className: 'drawer', hidden: true, tabIndex: -1 });
   el.setAttribute('aria-label', 'Run details');
   document.body.append(el);
   const econ = mountEconomics({ apiBase, api: makeApi(token, (url, init) => fetch(url, init)) });
   const drawer = createDrawer({
-    apiBase, el, drafts, now: () => Date.now() + offset, onClose: () => ctl.closeRun(),
+    apiBase, el, drafts, now: () => Date.now() + offset, onClose: () => setRun(null),
     api: makeApi(token, (url, init) => fetch(url, init)), keyOf: (run, gate) => draftKey(apiBase, run, gate),
     hold: () => shouldHoldRender(document.activeElement?.tagName),
   });
@@ -370,15 +466,20 @@ function mountProject(apiBase) {
       drawer.setColumns(board.columns);
       econ.refresh();
       last = board;
-      paint(board, { apiBase, token, drafts, older, now: ms(board.server_now) }, regions, document.activeElement?.tagName);
+      paint(board, { ...context(), now: ms(board.server_now) }, regions, document.activeElement?.tagName);
+      $('menu').innerHTML = renderMenu({ project, cards: board.cards });
+      document.title = tabTitle(board.repo, (board.cards || []).filter((c) => c.needs).length);
+      // Another run left the board since the older runs were listed: it is missing from that list.
+      if (older?.state === 'loaded' && board.hidden_done > asked) showOlder(true);
     },
     older(state) {
       older = state;
-      if (last) regions.cols.innerHTML = renderColumns(last, { older, now: Date.now() + offset });
+      redraw();
     },
     run: (detail) => drawer.show(detail),
-    error(message) { $('error').textContent = message; $('error').hidden = !message; drawer.note(message); },
-    live(text) { $('live').textContent = text; },
+    runError: (id, message) => drawer.fail(id, errorText(message)),
+    error(message) { showError(message); drawer.note(errorText(message)); },
+    live(state) { showLive(state, last ? ms(last.server_now) : null); },
     closeDrawer: () => { drawer.stop(); econ.stop(); },
   };
   ctl = createController({ apiBase, token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts, now: Date.now, setTimeout: (f, n) => setTimeout(f, n), clearTimeout: (t) => clearTimeout(t) });
@@ -388,13 +489,12 @@ function mountProject(apiBase) {
   };
   const type = (e) => { if (e.target.dataset?.key) drafts[e.target.dataset.key] = e.target.value; };
   const openCard = (e) => {
-    if (e.target.closest?.('[data-older]')) { ctl.showOlder(); return; }
+    if (e.target.closest?.('[data-older]')) { showOlder(false); return; }
     const card = e.target.closest?.('article.card[data-run]');
-    if (!card) return;
-    drawer.open(card.dataset.run);
-    ctl.openRun(card.dataset.run);
+    if (card) openRun(card.dataset.run);
   };
-  const keys = (e) => { if (e.key === 'Enter' && e.target.matches?.('article.card')) openCard(e); };
+  // The Runs item closes whatever lies over the board; its link changes the address.
+  const toRuns = () => { econ.close(); drawer.close(); };
   const tabs = (e) => {
     const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back],[data-task],[data-containers],[data-refresh]');
     if (b) drawer.click(b.dataset);
@@ -406,23 +506,32 @@ function mountProject(apiBase) {
   regions.needs.addEventListener('click', click);
   regions.needs.addEventListener('input', type);
   regions.cols.addEventListener('click', openCard);
-  regions.cols.addEventListener('keydown', keys);
+  $('menu').addEventListener('click', toRuns);
   for (const [name, fn] of [['click', click], ['click', tabs], ['input', type], ['keydown', onEscape]]) el.addEventListener(name, fn);
   // Timers tick locally from the server's clock; only the data moves on a refetch.
   const tick = setInterval(() => {
     for (const el of document.querySelectorAll('[data-since]')) el.textContent = duration(Date.now() + offset - ms(el.dataset.since));
     for (const el of document.querySelectorAll('[data-base]')) el.textContent = duration(Number(el.dataset.base) + Date.now() + offset - Number(el.dataset.at));
   }, 1000);
+  const go = (run) => {
+    if (run) openRun(run);
+    else drawer.close();
+  };
+  // The address may name a run already (a reload or a bookmark): ask for it with the first board.
+  go(parseAddress(location.hash).run);
   ctl.start();
-  return () => {
-    clearInterval(tick);
-    regions.needs.removeEventListener('click', click);
-    regions.needs.removeEventListener('input', type);
-    regions.cols.removeEventListener('click', openCard);
-    regions.cols.removeEventListener('keydown', keys);
-    ctl.stop();
-    el.remove();
-    clearPage();
+  return {
+    go,
+    stop() {
+      clearInterval(tick);
+      regions.needs.removeEventListener('click', click);
+      regions.needs.removeEventListener('input', type);
+      regions.cols.removeEventListener('click', openCard);
+      $('menu').removeEventListener('click', toRuns);
+      ctl.stop();
+      el.remove();
+      clearPage();
+    },
   };
 }
 
@@ -430,18 +539,25 @@ function mountProject(apiBase) {
 function mountAll(onPayload) {
   const token = tokenOf();
   const main = $('cols');
-  main.className = 'all';
-  $('head').innerHTML = '<h1>Factory <span>All projects</span></h1>';
+  main.className = 'board all';
+  main.innerHTML = '<p class="empty">Loading runs</p>';
+  $('head').innerHTML = brand('All projects');
+  $('title').textContent = 'All projects';
+  $('menu').innerHTML = renderMenu({ all: true });
+  document.title = tabTitle('All projects', 0);
   const econ = mountEconomics({ apiBase: apiBaseFor('central'), api: makeApi(token, (url, init) => fetch(url, init)), all: true });
+  let at = null;
   const view = {
     board({ payload, boards }) {
       econ.refresh();
+      at = ms(payload.server_now) || Date.now();
+      document.title = tabTitle('All projects', Object.values(boards).flatMap((b) => b.cards || []).filter((c) => c.needs).length);
       // Draw first: onPayload may switch to a project, which stops this view and clears the page; the overview must never land in the project's area.
       main.innerHTML = renderOverview(buildOverview(payload.projects, boards, ms(payload.server_now) || Date.now()));
       onPayload(payload);
     },
-    error(message) { $('error').textContent = message; $('error').hidden = !message; },
-    live(text) { $('live').textContent = text; },
+    error: showError,
+    live(state) { showLive(state, at); },
   };
   const ctl = createController({
     apiBase: apiBaseFor('central'), token, fetchFn: (url, init) => fetch(url, init), EventSourceCtor: EventSource, view, drafts: {}, now: Date.now,
@@ -452,28 +568,31 @@ function mountAll(onPayload) {
     },
   });
   ctl.start();
-  return () => { ctl.stop(); econ.stop(); clearPage(); };
+  return { go() {}, stop() { ctl.stop(); econ.stop(); clearPage(); } };
 }
 
-/** The page: draws the nav bar from the project list and keeps exactly one view mounted for the hash. */
+/** The page: draws the project list from the server's and keeps exactly one view mounted for the hash. */
 async function boot() {
   const api = makeApi(tokenOf(), (url, init) => fetch(url, init));
-  let [payload, key, stop, drawn] = [null, null, null, ''];
+  let [payload, key, view, drawn] = [null, null, null, ''];
   const route = () => {
     const model = buildNav(payload, parseHash(location.hash));
     const html = renderNav(model);
     if (html !== drawn) { $('nav').innerHTML = drawn = html; $('nav').hidden = !html; }
     const next = viewOf(model);
-    if (next.key === key) return;
+    if (next.key === key) { view.go(parseAddress(location.hash).run); return; }
     // A switch stops the old view first: its stream, timers, drawer and banner are gone before the new one starts.
-    stop?.();
-    [key, stop] = [next.key, next.all ? mountAll(setPayload) : mountProject(next.apiBase)];
+    view?.stop();
+    [key, view] = [next.key, next.all ? mountAll(setPayload) : mountProject(next.apiBase)];
   };
   const setPayload = (p) => { payload = p; route(); };
   // If the list cannot be loaded the All view shows the error (single-project servers always answer).
   try { payload = await loadProjects(api); } catch { payload = { mode: 'central', projects: [] }; }
   route();
-  window.addEventListener('hashchange', route);
+  const closeMenu = () => { $('app').className = 'app'; };
+  window.addEventListener('hashchange', () => { closeMenu(); route(); });
+  $('menu-btn').addEventListener('click', () => { $('app').className = $('app').className === 'app open' ? 'app' : 'app open'; });
+  $('econ-open').addEventListener('click', closeMenu);
   $('nav').addEventListener('change', (e) => {
     if (e.target.matches?.('select.nav-select')) location.hash = e.target.value === 'all' ? '#all' : `#p=${e.target.value}`;
   });

@@ -80,6 +80,6 @@ export function renderNav(model) {
   if (model.mode === 'single') return '';
   const all = `<li><a class="nav-tab${model.allActive ? ' on' : ''}" href="#all"${model.allActive ? ' aria-current="page"' : ''}>All projects</a></li>`;
   const notice = model.notice ? `<p class="nav-notice" role="status">${esc(model.notice)}</p>` : '';
-  return `<ul class="nav-tabs">${all}${model.items.map(tab).join('')}</ul>
+  return `<p class="group">Projects</p><ul class="nav-tabs">${all}${model.items.map(tab).join('')}</ul>
 <select class="nav-select" aria-label="Project"><option value="all"${model.allActive ? ' selected' : ''}>All projects</option>${model.items.map(option).join('')}</select>${notice}`;
 }

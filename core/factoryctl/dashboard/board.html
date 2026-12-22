@@ -3,21 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Factory board</title>
+  <title>Factory</title>
   <link rel="stylesheet" href="board.css">
 </head>
 <body>
-  <nav id="nav" class="nav" aria-label="Projects" hidden></nav>
-  <header class="top">
-    <div id="head" class="head"></div>
-    <button id="econ-open" type="button" aria-controls="economics" hidden>Economics</button>
-    <span id="live" class="chip">connecting…</span>
-  </header>
+  <div id="app" class="app">
+    <div class="side" aria-label="Factory">
+      <div id="head" class="head"></div>
+      <div id="menu" class="menu"></div>
+      <button id="econ-open" class="item" type="button" aria-controls="economics" hidden>Costs</button>
+      <nav id="nav" class="nav" aria-label="Projects" hidden></nav>
+      <span id="live" class="live-state">connecting…</span>
+    </div>
+    <main class="main">
+      <header class="bar"><button id="menu-btn" class="menu-btn" type="button">Menu</button><h1 id="title">Runs</h1></header>
+      <p id="stopped" class="note" role="status" hidden></p>
+      <p id="error" class="banner" role="alert" hidden></p>
+      <div id="banner"></div>
+      <section id="needs" class="needs" aria-label="Needs you"></section>
+      <div id="cols" class="board"><p class="empty">Loading runs</p></div>
+    </main>
+  </div>
   <aside id="economics" class="drawer econ" aria-label="Economics" tabindex="-1" hidden></aside>
-  <p id="error" class="banner" role="alert" hidden></p>
-  <div id="banner"></div>
-  <section id="needs" class="needs" aria-label="Needs you"></section>
-  <main id="cols" class="board"><p class="empty">Loading…</p></main>
   <script src="nav.js" type="module"></script>
   <script src="board.js" type="module"></script>
 </body>

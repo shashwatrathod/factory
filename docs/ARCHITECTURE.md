@@ -48,7 +48,7 @@ Data stays in each project; the server only reads the registry and each project'
 ### Board, drawer and Economics
 
 The board (`board.js`, `board-model.js`) draws one card per run in pipeline-stage columns. A card opens a drawer (Agents,
-Documents, Gates, Cost, Log, `drawer.js`); the Economics button in the header opens the estimate view (`economics.js`). Every
+Documents, Gates, Cost, Log, `drawer.js`); "Costs" in the sidebar (`shell.js`; glyphs in `icons.js`) opens the estimate view (`economics.js`). Every
 request is built from an `apiBase` (`/api`, or `/api/p/<id>` in central mode). All cost figures are estimates from API list
 prices and are labelled that way; an unknown cost is shown as unknown or "n/a", never as $0.0000.
 

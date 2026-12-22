@@ -1,0 +1,323 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { renderBoard, renderColumns, paint } from '../dashboard/board.js';
+import { renderDrawer, newUi } from '../dashboard/drawer.js';
+import { buildNav, parseHash, renderNav } from '../dashboard/nav.js';
+
+const DASH = fileURLToPath(new URL('../dashboard/', import.meta.url));
+const NOW = '2026-12-15T12:00:00.000Z';
+const APP = 'app-one-1a2b3c';
+const file = (name) => fs.readFileSync(path.join(DASH, name), 'utf8');
+const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+const count = (html, re) => (html.match(re) || []).length;
+
+const col = (id, label, over = {}) => ({ id, label, stages: [id], role: id, model: 'sonnet', kind: 'agent', count: 0, dimmed: false, ...over });
+const card = (over = {}) => ({
+  id: 'r1', title: 'Fix it', issue: null, column: 'implement', stage: 'implement', status: 'running', slice: 1, slices: 1, round: 1, revision: null,
+  state: 'active', live: { text: null, running: 0, total: 0, stale: 0, mode: 'agents' }, chips: [], started: '2026-12-15T11:00:00.000Z', ended: null,
+  needs: null, cost: null, cost_refresh: null, status_line: null, ...over,
+});
+const board = (over = {}) => ({
+  repo: 'demo', error: null, server_now: NOW, review_queue_max: 3, columns: [col('implement', 'Implement'), col('done', 'Done', { kind: 'done', role: '' })],
+  cards: [], unreadable: [], hidden_done: 0, ...over,
+});
+const detail = (over = {}) => ({
+  id: 'r1', task: 'Fix it', status: 'running', branch: 'factory/r1', slice: 1, slices: 1, stages: [], gates: [], verdicts: [], history: [], events: [], artifacts: [], cost: null,
+  board: { card: card(), rounds: [], agents: [], economics: {} }, ...over,
+});
+const html = (c) => renderColumns(board({ cards: [c] }));
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** Boots board.js over a fake document. `routes(url)` answers every request but the project list. */
+async function page(t, tag, routes, { hash = '', mode = 'single' } = {}) {
+  const els = {};
+  const made = [];
+  const make = (id) => {
+    const on = {};
+    return {
+      id, on, innerHTML: '', textContent: '', hidden: false, className: '', dataset: {}, value: '', scrollTop: 0,
+      addEventListener: (name, fn) => { (on[name] ||= []).push(fn); }, removeEventListener() {}, setAttribute() {}, append() {}, remove() {}, focus() {},
+    };
+  };
+  const urls = [];
+  const win = {};
+  let stream = null;
+  const saved = {};
+  const put = (name, value) => { saved[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
+  const doc = { title: '', getElementById: (id) => (els[id] ??= make(id)), createElement: () => { const el = make('new'); made.push(el); return el; }, body: { append() {} }, querySelectorAll: () => [], activeElement: null };
+  const loc = { search: '?t=tok', hash };
+  put('document', doc);
+  put('location', loc);
+  put('window', { addEventListener: (name, fn) => { win[name] = fn; } });
+  put('EventSource', class { constructor() { stream = this; } addEventListener() {} close() {} });
+  put('setInterval', () => 0);
+  put('clearInterval', () => {});
+  put('fetch', async (url) => {
+    if (url === '/api/projects') return json({ mode, server_now: NOW, projects: [{ id: APP, name: 'demo', available: true }] });
+    urls.push(url);
+    return routes(url);
+  });
+  t.after(() => { for (const [name, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, name, d); else delete globalThis[name]; } });
+  await import(`../dashboard/board.js?${tag}`);
+  await flush();
+  const click = async (el, selector, dataset = {}) => {
+    const node = { dataset };
+    const target = { dataset, matches: () => false, closest: (s) => (s.split(',').includes(selector) ? node : null) };
+    for (const fn of el.on.click || []) fn({ target });
+    await flush();
+  };
+  return {
+    els, urls, doc, loc, click,
+    stream: () => stream,
+    drawer: () => made.at(-1),
+    go: async (next) => { loc.hash = next; win.hashchange(); await flush(); },
+    live: async () => { stream.onmessage({ data: 'changed' }); await new Promise((r) => setTimeout(r, 1100)); await flush(); },
+  };
+}
+
+test('ui B-09 sidebar', async () => {
+  const { renderMenu } = await import('../dashboard/shell.js');
+  const cards = [card(), card({ id: 'b', state: 'blocked' }), card({ id: 'c', state: 'done' })];
+  const menu = renderMenu({ cards });
+  assert.match(menu, /<a class="item on"[^>]*href="#v=runs"[^>]*>[^]*Runs[^]*<span class="n">2<\/span><\/a>/);
+  assert.match(renderMenu({ cards, project: APP }), new RegExp(`href="#p=${APP}&amp;v=runs"`));
+  assert.ok(!renderMenu({ cards: [] }).includes('class="n"'), 'no badge at zero');
+  assert.equal(renderMenu({ all: true, cards }), '', 'Runs is hidden on All projects');
+
+  const shell = file('board.html');
+  const side = /<div class="side"[^>]*>[^]*?<\/div>\s*<main/.exec(shell)?.[0];
+  assert.ok(side, 'a sidebar');
+  for (const id of ['head', 'menu', 'econ-open', 'nav', 'live']) assert.ok(side.includes(`id="${id}"`), id);
+  assert.match(side, /<button id="econ-open"[^>]*>Costs<\/button>/);
+
+  const drawn = renderBoard(board({ cards: [card({ status: 'pr_open', state: 'pr' })] }));
+  assert.match(drawn, /<h1>[^]*demo[^]*<\/h1>\s*<span class="queue">review queue 1\/3<\/span>/);
+  assert.ok(!renderBoard(board({ review_queue_max: null })).includes('review queue'));
+  assert.ok(renderNav(buildNav({ mode: 'central', projects: [{ id: APP, name: 'demo' }] }, parseHash(''))).includes('<p class="group">Projects</p>'));
+  assert.equal(renderNav(buildNav({ mode: 'single', projects: [] })), '');
+});
+
+test('ui B-09 sidebar follows the page', async (t) => {
+  const p = await page(t, 'sidebar', (url) => (url === '/api/board' ? json(board({ cards: [card()] })) : json({})));
+  assert.match(p.els.menu.innerHTML, /Runs[^]*<span class="n">1<\/span>/);
+  assert.equal(p.els['econ-open'].hidden, false);
+  p.stream().onopen();
+  assert.equal(p.els.live.textContent, 'Live');
+  p.stream().onerror();
+  assert.equal(p.els.live.textContent, 'Disconnected, retrying');
+});
+
+test('ui B-10 tokens and contrast', () => {
+  const css = file('board.css');
+  const root = /:root\s*\{([^}]*)\}/.exec(css)[1];
+  assert.match(root, /color-scheme:\s*dark;/);
+  assert.ok(!/prefers-color-scheme/.test(css), 'no light-scheme block');
+  const tokens = {
+    bg: '#08090a', surface: '#0f1011', raised: '#16181a', hover: '#1c1e21', border: '#23252a', 'border-2': '#34373e', text: '#f7f8f8', 'text-2': '#d0d6e0',
+    'text-3': '#8a8f98', faint: '#62666d', accent: '#5e6ad2', 'on-accent': '#ffffff', 'accent-text': '#8b95f0', bad: '#f07a7a',
+  };
+  for (const [name, value] of Object.entries(tokens)) assert.match(root, new RegExp(`--${name}:\\s*${value};`), name);
+  const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const fg of ['text', 'text-3', 'accent-text', 'bad']) {
+    for (const bg of ['bg', 'surface', 'raised', 'hover']) {
+      const ratio = (lum(tokens[fg]) + 0.05) / (lum(tokens[bg]) + 0.05);
+      assert.ok(ratio >= 4.5, `--${fg} on --${bg}: ${ratio}`);
+    }
+  }
+  assert.ok(!/(^|[;{\s])color:\s*var\(--faint\)/.test(css), '--faint is never a text colour');
+});
+
+test('ui B-11 narrow, touch, motion', async (t) => {
+  const css = file('board.css');
+  const media = (query) => new RegExp(`@media \\(${query}\\) \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? '';
+  const narrow = media('max-width: 760px');
+  assert.match(narrow, /\.menu-btn\s*\{[^}]*display:\s*(block|inline-block)/);
+  assert.match(narrow, /\.app\.open \.side\s*\{[^}]*visibility:\s*visible/);
+  assert.match(narrow, /\.board\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(narrow, /\.col\[data-rail\]\s*\{[^}]*display:\s*none/);
+  assert.match(media('max-width: 640px'), /\.nav-select\s*\{\s*display:\s*block/);
+  assert.match(media('pointer: coarse'), /button[^{]*\{[^}]*min-height:\s*44px/);
+  assert.match(media('prefers-reduced-motion: reduce'), /\*[^{]*\{[^}]*transition:\s*none !important;[^}]*animation:\s*none !important/);
+  assert.match(file('board.html'), /<button id="menu-btn" class="menu-btn"[^>]*>Menu<\/button>/);
+  const drawn = [renderBoard(board({ cards: [card({ chips: [{ slice: 1, round: 1 }], cost: { usd: 1, coverage: 'full' } })] })), renderDrawer(detail(), newUi()), file('board.html')];
+  for (const h of drawn) assert.ok(!/\sstyle=/.test(h));
+
+  const p = await page(t, 'menu', () => json(board()));
+  p.doc.getElementById('app').className = 'app';
+  await p.click(p.els['menu-btn'], 'none');
+  assert.equal(p.els.app.className, 'app open');
+  await p.go('#v=runs');
+  assert.equal(p.els.app.className, 'app', 'choosing a place closes the menu');
+});
+
+test('ui B-12 columns and rails', () => {
+  const columns = [col('triage', 'Triage'), col('implement', 'Implement', { count: 1 }), col('critique', 'Critique', { dimmed: true }), col('done', 'Done', { kind: 'done', role: '' })];
+  const out = renderColumns(board({ columns, cards: [card()], hidden_done: 2 }));
+  const section = (id) => new RegExp(`<section [^>]*data-col="${id}"[^>]*>`).exec(out)[0];
+  assert.match(section('triage'), /data-rail="1"/);
+  assert.ok(!section('triage').includes('title='));
+  assert.ok(!section('implement').includes('data-rail'));
+  assert.match(section('critique'), /class="col dimmed"[^>]*data-rail="1"[^>]*title="Skipped on every run"/);
+  assert.ok(!section('done').includes('data-rail'), 'Done with older runs is not a rail');
+  const css = file('board.css');
+  assert.match(css, /\.col\s*\{[^}]*flex:\s*1 0 272px;[^}]*max-width:\s*360px/);
+  assert.match(css, /\.col\[data-rail\]\s*\{[^}]*flex:\s*0 0 36px/);
+  assert.match(css, /\.col\[data-rail\] h3\s*\{[^}]*writing-mode:\s*vertical-rl/);
+  assert.match(css, /\.col\.dimmed\[data-rail\] h3\s*\{[^}]*line-through/);
+  assert.match(css, /\.board\s*\{[^}]*overflow:\s*auto/);
+});
+
+test('ui B-13 card content and live line', () => {
+  const out = html(card({ issue: 36, slices: 2, slice: 2, round: 2, revision: 1, active_ms: 60000, status_line: { text: 'Round 1 was rejected', from: 'verify.json' }, live: { text: 'implementer running', running: 1, stale: 0 } }));
+  for (const s of ['#36', 'slice 2/2', 'round 2', 'revision 1', '1m 00s', 'implementer running']) assert.ok(out.includes(s), s);
+  assert.match(out, /<button type="button" class="hit title" data-k="r-r1">Fix it<\/button>/);
+  assert.equal(count(out, /<button/g), 1, 'one tab stop');
+  assert.ok(!out.includes('tabindex'));
+  assert.match(out, /<p class="sum" title="verify\.json">Round 1 was rejected<\/p>/);
+  assert.ok(!out.includes('>implement<'), 'no stage, branch or model chip on a card');
+  assert.match(file('board.css'), /\.sum\s*\{[^}]*-webkit-line-clamp:\s*2/);
+  assert.match(file('board.css'), /\.hit::after\s*\{[^}]*inset:\s*0/);
+
+  const states = [
+    [card({ state: 'waiting', needs: { kind: 'gate', gate: 'spec' } }), 'Needs you', 'Approve the spec'],
+    [card({ state: 'pr', needs: { kind: 'pr' } }), 'Needs your review', 'Review the pull request'],
+    [card({ state: 'blocked', needs: { kind: 'blocked', reason: 'red <x>' } }), 'Stopped', 'Stopped: red &lt;x&gt;'],
+    [card({ state: 'failed', needs: { kind: 'blocked', reason: null } }), 'Stopped', 'Stopped'],
+    [card({ live: { text: 'implementer running', running: 1, stale: 0 } }), 'Running', 'implementer running'],
+    [card({ live: { text: 'verifier: no signal for 14 min', running: 0, stale: 1 } }), 'No signal', 'verifier: no signal for 14 min'],
+    [card(), 'No agent running', 'No agent running'],
+  ];
+  const shapes = new Set();
+  for (const [c, name, line] of states) {
+    const one = html(c);
+    assert.ok(one.includes(`aria-label="${name}"`), name);
+    assert.match(one, new RegExp(`<span class="msg[^"]*">${line}</span>`), line);
+    shapes.add(/<svg class="g [^]*?<\/title>([^]*?)<\/svg>/.exec(one)[1]);
+  }
+  const done = html(card({ state: 'done', status: 'done', column: 'done', status_line: { text: 'Merged', from: 'pr-body.md' }, live: { text: 'x' } }));
+  assert.ok(!done.includes('Merged') && !done.includes('class="msg'), 'no live line, no summary');
+  shapes.add(/<svg class="g [^]*?<\/title>([^]*?)<\/svg>/.exec(done)?.[1] ?? '');
+  assert.ok(done.includes('aria-label="Done"'));
+  assert.equal(shapes.size, 7, 'seven distinct shapes');
+
+  assert.ok(renderColumns(board({ cards: [card()] }), { selected: 'r1' }).includes('class="card active sel"'));
+  const css = file('board.css');
+  for (const rule of css.match(/[^{}]*\{[^{}]*var\(--accent(-text)?\)[^{}]*\}/g)) {
+    assert.ok(!/\.card\.(active|done|blocked|failed)/.test(rule), rule);
+  }
+});
+
+test('ui B-14 checks and cost', () => {
+  const chips = [{ slice: 1, round: 1, gate: { result: 'PASS' }, verifier: { result: 'REJECT' }, critic: { result: 'pending' } }];
+  const out = html(card({ chips, cost: { usd: 0.1234, coverage: 'partial', as_of: '2026-11-03' }, cost_refresh: { state: 'failed', error: 'x' } }));
+  for (const name of ['gate PASS', 'verifier REJECT', 'critic pending']) assert.ok(out.includes(`aria-label="${name}" title="${name}"`), name);
+  const shapes = out.match(/<svg class="g g-(ok|rejected|wait)"[^]*?<\/svg>/g).map((s) => s.replace(/^<svg[^>]*>/, ''));
+  assert.equal(new Set(shapes).size, 3);
+  assert.ok(html(card({ chips: [{ ...chips[0], critic: { result: 'skipped' } }] })).includes('g-skip'));
+  assert.match(out, /title="\$0\.1234 · estimate · prices as of 2026-11-03">~\$0\.12<\/span>/);
+  assert.ok(out.includes('partial') && out.includes('may be out of date'));
+  const unknown = html(card({ cost: { usd: null, coverage: 'none' } }));
+  assert.ok(unknown.includes('>cost unknown<') && !unknown.includes('$0'));
+});
+
+test('ui B-15 address and title', async (t) => {
+  const { parseAddress, formatAddress, tabTitle } = await import('../dashboard/shell.js');
+  assert.equal(formatAddress({ project: APP, run: 'a b' }), `#p=${APP}&v=runs&run=a%20b`);
+  assert.equal(formatAddress({ run: 'r1' }), '#v=runs&run=r1');
+  assert.deepEqual(parseAddress(`#p=${APP}&v=runs&run=a%20b`), { view: 'runs', run: 'a b' });
+  assert.equal(tabTitle('demo', 3), '(3) demo · Factory');
+  assert.equal(tabTitle('demo', 0), 'demo · Factory');
+
+  const p = await page(t, 'address', (url) => {
+    if (url === '/api/board') return json(board({ cards: [card(), card({ id: 'w', state: 'waiting', needs: { kind: 'gate', gate: 'spec' } })] }));
+    if (url === '/api/runs/r1') return json(detail());
+    return json({});
+  }, { hash: '#v=runs&run=r1' });
+  assert.equal(p.doc.title, '(1) demo · Factory');
+  assert.equal(p.drawer().hidden, false, 'a reload restores the open run');
+  assert.ok(p.drawer().innerHTML.includes('factory/r1'));
+  assert.ok(p.els.cols.innerHTML.includes('class="card active sel"'));
+  await p.click(p.drawer(), '[data-close]', { close: '1' });
+  assert.equal(p.loc.hash, '#v=runs');
+  assert.ok(!p.els.cols.innerHTML.includes(' sel"'));
+  await p.click(p.els.cols, 'article.card[data-run]', { run: 'r1' });
+  assert.equal(p.loc.hash, '#v=runs&run=r1');
+  await p.go('#v=runs'); // Back
+  assert.equal(p.drawer().hidden, true);
+  await p.go('#v=runs&run=r1'); // Forward
+  assert.equal(p.drawer().hidden, false);
+});
+
+test('ui B-16 odd addresses', async (t) => {
+  const { parseAddress } = await import('../dashboard/shell.js');
+  for (const hash of ['#v=costs', '#v=<x>', '#v=%E0%A4%A', '']) assert.equal(parseAddress(hash).view, 'runs', hash);
+  for (const hash of ['#run=..', '#run=.', '#run=']) assert.equal(parseAddress(hash).run, null, hash);
+  assert.equal(parseAddress('#run=%E0%A4%A').run, '%E0%A4%A', 'an undecodable id is taken as written');
+
+  const p = await page(t, 'odd', (url) => (url === '/api/board' ? json(board({ cards: [card()] })) : json({ error: 'not <found>' }, 404)), { hash: '#v=nope&run=..%2F<x>' });
+  assert.ok(p.urls.includes('/api/runs/..%2F%3Cx%3E'), p.urls.join(' '));
+  const el = p.drawer();
+  assert.ok(el.innerHTML.includes('Could not load this run: not &lt;found&gt;'), el.innerHTML);
+  assert.ok(p.els.cols.innerHTML.includes('data-run="r1"'), 'the board works');
+  await p.click(el, '[data-close]', { close: '1' });
+  assert.equal(el.hidden, true);
+});
+
+test('ui B-17 page states', async (t) => {
+  assert.match(file('board.html'), /Loading runs/);
+  assert.ok(renderColumns(board()).includes('No runs yet. Start one from Claude Code with /factory:run.'));
+  let token = true;
+  const p = await page(t, 'states', (url) => {
+    if (url !== '/api/board') return json({});
+    return token ? json(board({ cards: [card()], unreadable: [{ id: 'bad', error: 'damaged' }] })) : json({ error: 'missing or wrong token' }, 401);
+  });
+  assert.ok(p.els.banner.innerHTML.includes('Could not read run bad: damaged'));
+  p.stream().onerror();
+  const at = new Date(NOW);
+  const hhmm = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+  assert.equal(p.els.stopped.textContent, `The dashboard server stopped. This is what it showed at ${hhmm}.`);
+  assert.equal(p.els.stopped.hidden, false);
+  p.stream().onopen();
+  assert.equal(p.els.stopped.hidden, true);
+  token = false;
+  await p.live();
+  assert.equal(p.els.error.textContent, 'This link is out of date. Open the address printed by the dashboard command.');
+  assert.ok(p.els.cols.innerHTML.includes('data-run="r1"'), 'the last content stays');
+});
+
+test('ui B-18 focus survives redraw', () => {
+  const focused = [];
+  const node = (k) => ({ dataset: { k }, focus: () => focused.push(k) });
+  const regions = { head: {}, banner: {}, needs: {}, cols: { querySelectorAll: () => [node('r-other'), node('r-r1')] } };
+  paint(board({ cards: [card()] }), { apiBase: '/api', focused: 'r-r1' }, regions, 'BUTTON');
+  assert.deepEqual(focused, ['r-r1']);
+  paint(board(), { apiBase: '/api', focused: 'r-gone' }, regions, 'BUTTON');
+  paint(board(), { apiBase: '/api' }, regions, 'BODY');
+  assert.deepEqual(focused, ['r-r1'], 'focus is not moved elsewhere');
+});
+
+test('ui review: a short task ending in a newline is shown once', () => {
+  assert.ok(!renderDrawer(detail({ task: 'Fix it\n' }), newUi()).includes('class="task"'));
+});
+
+test('ui review: the older runs are asked again when another run drops off the board', async (t) => {
+  let hidden = 1;
+  const old = (id) => ({ id, task: id, status: 'done', created: '2026-11-01T00:00:00.000Z', cost: null });
+  const p = await page(t, 'older-again', (url) => {
+    if (url === '/api/board') return json(board({ hidden_done: hidden }));
+    if (url === '/api/runs') return json({ runs: hidden === 1 ? [old('a'), { ...old('b'), status: 'running' }] : [old('a'), old('b')] });
+    return json({});
+  });
+  await p.click(p.els.cols, '[data-older]', { older: '1' });
+  assert.ok(!p.els.cols.innerHTML.includes('data-run="b"'));
+  hidden = 2;
+  await p.live();
+  assert.ok(p.els.cols.innerHTML.includes('data-run="b"'));
+  await p.live();
+  assert.equal(p.urls.filter((u) => u === '/api/runs').length, 2);
+});

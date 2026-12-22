@@ -10485,7 +10485,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const list = opts.list || (central ? registry.list : () => [{ id: only, name: path16.basename(root), root }]);
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Map();
-  const files = ["markdown.js", "summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js"];
+  const files = ["markdown.js", "summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js", "shell.js", "icons.js"];
   const missing = { error: "not found" };
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {

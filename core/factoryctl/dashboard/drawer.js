@@ -206,7 +206,7 @@ function containersBlock(box) {
 
 /** The whole task text when the title is not all of it; folded away when it is long. */
 function taskBlock(task, title, open) {
-  if (!task || task === title) return '';
+  if (!task || task.trim() === String(title).trim()) return '';
   if (task.split('\n').length <= 3 && task.length <= 240) return `<p class="task">${esc(task)}</p>`;
   return `<details class="task"${open ? ' open' : ''}><summary data-task="1">Show full task</summary><p class="task">${esc(task)}</p></details>`;
 }
@@ -264,7 +264,8 @@ ${ui.note ? `<p class="banner" role="alert">${esc(ui.note)}</p>` : ''}${d.reason
 /**
  * Keeps one drawer on `el`. `api(path)` is the token-carrying request function; `hold()` is true while the operator is
  * typing in the drawer (a passive repaint then waits). `open(id)` shows the run once `show(detail)` delivers it;
- * clicks arrive as `click(dataset)`. After `stop()` it requests and writes nothing, and answers still in flight are dropped.
+ * clicks arrive as `click(dataset)`, and `fail(id, message)` reports that the run could not be loaded.
+ * After `stop()` it requests and writes nothing, and answers still in flight are dropped.
  */
 export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold = () => false, onClose = () => {}, loadMarkdown: load = loadMarkdown }) {
   let [stopped, run, detail, gen, columns, markdown] = [false, null, null, 0, [], undefined];
@@ -274,7 +275,9 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   function paint(active = false) {
     if (stopped || !run || (!active && hold())) return;
     if (!active) ui.scroll = el.scrollTop;
-    el.innerHTML = detail ? renderDrawer(detail, ui) : '<p class="empty">Loading…</p>';
+    // Without a run yet there is still a way to close the panel.
+    el.innerHTML = detail ? renderDrawer(detail, ui)
+      : `<div class="d-head"><b class="title">Run</b><button class="close" data-close="1" aria-label="Close">×</button></div>${ui.note ? `<p class="banner" role="alert">${esc(ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
     for (const r of el.querySelectorAll?.('tr[data-agent]') || []) r.tabIndex = 0; // agent rows are reachable by keyboard
     el.scrollTop = ui.scroll;
   }
@@ -345,6 +348,11 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     note(message) {
       if (stopped || !run || ui.note === message) return;
       ui.note = message;
+      paint();
+    },
+    fail(id, message) {
+      if (stopped || id !== run) return;
+      ui.note = `Could not load this run: ${message}`;
       paint();
     },
     click(data) {
