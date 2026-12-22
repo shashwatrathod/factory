@@ -14,23 +14,25 @@ const tok = (o) => ({ input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cac
 const T = () => priceTable().table;
 const withModels = (models) => priceTable({ pricing: { models } });
 
-test('B-01 default price table has the 14 models, AS_OF and the assumed flag', () => {
-  assert.equal(AS_OF, '2026-11-03');
+test('B-01 default price table has the 16 models, AS_OF and the assumed flag', () => {
+  assert.equal(AS_OF, '2026-12-22');
   assert.deepEqual(KINDS, ['input', 'output', 'cache_read', 'cache_write_5m', 'cache_write_1h']);
   assert.equal(LONG_PROMPT_OVER, 100000);
-  assert.deepEqual(FAST_DOUBLED, ['claude-opus-5-5', 'claude-fable-5-2']);
-  assert.equal(Object.keys(DEFAULT_PRICES).length, 14);
+  assert.deepEqual(FAST_DOUBLED, ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2']);
+  assert.equal(Object.keys(DEFAULT_PRICES).length, 16);
   const { table, problems } = priceTable();
-  assert.equal(table.as_of, '2026-11-03');
+  assert.equal(table.as_of, '2026-12-22');
   assert.deepEqual(problems, []);
   const want = {
+    'claude-opus-5-6': [4, 20, 0.2],
+    'claude-sonnet-5-6': [2, 10, 0.1],
     'claude-opus-5-5': [4, 20, 0.2],
     'claude-sonnet-5-5': [2, 10, 0.1],
     'claude-haiku-5-5': [0.1, 0.5, 0.01],
     'claude-fable-5-2': [8, 40, 0.2],
     'claude-mythos-5-2': [8, 40, 0.2],
     'claude-fable-5-1': [10, 50, 0.25],
-    'claude-fable-5': [10, 50, 0.25],
+    'claude-fable-5': [10, 50, 1],
     'claude-mythos-5-1': [10, 50, 0.25],
     'claude-opus-5': [5, 25, 0.5],
     'claude-opus-4-8': [5, 25, 0.5],
@@ -75,18 +77,46 @@ test('B-03 lookup is exact, then date-stripped, then null', () => {
   assert.equal(lookup(o, 'claude-sonnet-5-5-20261103').entry.rates.input, 1);
 });
 
-test('B-04 fast speed doubles opus-5-5 and fable-5-2 only', () => {
+test('B-04 fast speed doubles opus-5-6, opus-5-5 and fable-5-2 only', () => {
   const t = T();
+  assert.equal(messageUsd(t, 'claude-opus-5-6', B02, 'fast'), 0.1968);
+  assert.equal(messageUsd(t, 'claude-sonnet-5-6', B02, 'fast'), 0.0492);
   assert.equal(messageUsd(t, 'claude-opus-5-5', B02, 'fast'), 0.1968);
   assert.equal(messageUsd(t, 'claude-fable-5-2', tok({ input: 1000000 }), 'standard'), 8);
   assert.equal(messageUsd(t, 'claude-fable-5-2', tok({ input: 1000000 }), 'fast'), 16);
   assert.equal(messageUsd(t, 'claude-opus-5-5-20261103', B02, 'fast'), 0.1968);
-  for (const m of ['claude-sonnet-5-5', 'claude-opus-5']) {
+  for (const m of ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-opus-5']) {
     assert.equal(messageUsd(t, m, B02, 'fast'), messageUsd(t, m, B02, 'standard'), m);
   }
   const o = withModels({ 'claude-opus-5-5': { input: 10 } }).table;
   assert.equal(messageUsd(o, 'claude-opus-5-5', tok({ input: 1000000 }), 'standard'), 10);
   assert.equal(messageUsd(o, 'claude-opus-5-5', tok({ input: 1000000 }), 'fast'), 20);
+});
+
+test('5-6 models match dated ids, have no long rate, and near misses stay unpriced', () => {
+  const t = T();
+  for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) assert.equal(lookup(t, `${id}-20261222`)?.id, id);
+  assert.equal(messageUsd(t, 'claude-opus-5-6', tok({ input: 200000 })), 0.8);
+  assert.equal(messageUsd(t, 'claude-sonnet-5-6', tok({ input: 200000 })), 0.4);
+  for (const m of ['claude-opus-5-7', 'claude-sonnet-5-6-2026122']) assert.equal(messageUsd(t, m, B02), null, m);
+});
+
+test('a partial override of a 5-6 model merges with its default', () => {
+  const { table, problems } = withModels({ 'claude-sonnet-5-6': { output: 12 } });
+  assert.deepEqual(problems, []);
+  const r = table.models['claude-sonnet-5-6'].rates;
+  assert.equal(r.input, 2);
+  assert.equal(r.output, 12);
+  assert.equal(r.cache_read, 0.1);
+});
+
+test('fable-5 cache reads cost $1 per million; fable-5-1 and mythos-5-1 stay at 0.25', () => {
+  const t = T();
+  const million = tok({ cache_read: 1000000 });
+  // one million cache read tokens, priced per message with no long rate
+  assert.equal(messageUsd(t, 'claude-fable-5', million), 1);
+  assert.equal(messageUsd(t, 'claude-fable-5-1', million), 0.25);
+  assert.equal(messageUsd(t, 'claude-mythos-5-1', million), 0.25);
 });
 
 test('B-05 haiku long-prompt rule at the 100000 boundary', () => {

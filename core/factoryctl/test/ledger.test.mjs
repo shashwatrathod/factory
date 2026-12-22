@@ -32,7 +32,7 @@ test('B-37 done run appends a frozen ledger line', (t) => {
   assert.equal(line.status, 'done');
   assert.equal(line.run, fx.id);
   assert.equal(line.usd, 0.05496);
-  assert.equal(line.as_of, '2026-11-03');
+  assert.equal(line.as_of, '2026-12-22');
   assert.equal(line.messages, 6);
   assert.deepEqual(line.tokens, { input: 7600, output: 1170, cache_read: 35000, cache_write_5m: 3000, cache_write_1h: 4000 });
   assert.deepEqual(line.models.map((m) => [m.model, m.speed, m.long, m.messages]), [

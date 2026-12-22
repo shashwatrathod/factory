@@ -41,7 +41,7 @@ test('B-59 overview carries cost and ledger', async (t) => {
   const { status, body } = await get('/api/runs');
   assert.equal(status, 200);
   const s = readSummary(fx.root, fx.id);
-  assert.deepEqual(body.runs[0].cost, { usd: s.usd, messages: 6, coverage: 'full', as_of: '2026-11-03', unpriced: [], generated: s.generated });
+  assert.deepEqual(body.runs[0].cost, { usd: s.usd, messages: 6, coverage: 'full', as_of: '2026-12-22', unpriced: [], generated: s.generated });
   assert.equal(body.runs[0].cost.usd, 0.05496);
   assert.deepEqual(body.ledger, { runs: 3, usd: 0.75 });
   assert.equal(body.repo, path.basename(fx.root));
@@ -168,7 +168,7 @@ test('B-67 doctor prints price-table problems', (t) => {
   };
   const clean = setup(t);
   const ok = doctor(clean);
-  assert.ok(ok.lines.includes('ok    price table: prices as of 2026-11-03'), ok.lines.join('\n'));
+  assert.ok(ok.lines.includes('ok    price table: prices as of 2026-12-22'), ok.lines.join('\n'));
   const bad = setup(t, 'pricing:\n  models:\n    claude-sonnet-5-5: { input: "x" }\n');
   const warn = doctor(bad);
   assert.ok(warn.lines.includes('warn  price table: pricing.models.claude-sonnet-5-5.input: must be a non-negative number (got "x")'), warn.lines.join('\n'));
