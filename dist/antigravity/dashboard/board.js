@@ -307,7 +307,7 @@ export function makeApi(token, fetchFn) {
  * `stopped()` is checked again once the request returns: a stopped page's late answer touches nothing.
  * `sent(answer)` and `refused(message)` let the panel say what happened beside the comment box.
  */
-export async function decide({ apiBase, run, gate, decision, drafts, api, banner, refetch, stopped = () => false, sent = () => {}, refused = () => {} }) {
+export async function decide({ apiBase, run, gate, decision, version, drafts, api, banner, refetch, stopped = () => false, sent = () => {}, refused = () => {} }) {
   const key = draftKey(apiBase, run, gate);
   const comment = drafts[key] || '';
   const fail = (message) => { banner(message); refused(message); return false; };
@@ -315,7 +315,7 @@ export async function decide({ apiBase, run, gate, decision, drafts, api, banner
   let answer;
   try {
     answer = await api(`${apiBase}/gates/${encodeURIComponent(run)}/${encodeURIComponent(gate)}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision, comment }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision, comment, version }),
     });
   } catch (e) {
     return !stopped() && fail(e.message);
@@ -564,7 +564,11 @@ function mountProject(apiBase, name) {
   const inline = () => current === 'inbox' && !phone?.matches;
   const el = Object.assign(document.createElement('aside'), { id: 'drawer', className: 'drawer', hidden: true, tabIndex: -1 });
   el.setAttribute('aria-label', 'Run details');
-  const place = () => (inline() ? $('split') : document.body).append(el);
+  // Appending it where it already is would load a shown page again.
+  const place = () => {
+    const parent = inline() ? $('split') : document.body;
+    if (el.parentNode !== parent) parent.append(el);
+  };
   /** Keeps the address, the selected row and the refetched run in step with the panel. */
   const setRun = (id, fetchNow = true) => {
     selected = id;
@@ -670,8 +674,13 @@ function mountProject(apiBase, name) {
     const b = e.target.closest?.('button[data-act]');
     if (!b) return;
     const { run, gate, act } = b.dataset;
+    const version = drawer.version(run, gate);
     if (!drawer.sending(run)) return; // one decision at a time
-    ctl.decide(run, gate, act, { sent: (answer) => drawer.decided(run, gate, act, !!answer?.resumed), refused: (m) => drawer.refused(run, errorText(m)) });
+    const refused = (m) => {
+      drawer.refused(run, errorText(m));
+      if (/document changed/.test(m)) ctl.refresh(); // a changed file moves no run file, so no message says so
+    };
+    ctl.decide(run, gate, act, { version, sent: (answer) => drawer.decided(run, gate, act, !!answer?.resumed), refused });
   };
   const pick = (e) => {
     if (e.target.closest?.('a')) return; // a pull request's own link
@@ -715,7 +724,7 @@ function mountProject(apiBase, name) {
     switching = false;
   };
   const tabs = (e) => {
-    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back],[data-task],[data-containers],[data-refresh],[data-expand],[data-copy],[data-sec]');
+    const b = e.target.closest?.('[data-tab],[data-files],[data-log],[data-close],[data-agent],[data-back],[data-task],[data-containers],[data-refresh],[data-expand],[data-copy],[data-sec],[data-view],[data-reload]');
     if (b) drawer.click(b.dataset);
   };
   // Beside the Inbox list the panel is part of the page: there is nothing to close.

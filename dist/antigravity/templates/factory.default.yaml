@@ -17,6 +17,9 @@ limits:
   review_queue_max: 3
   max_diff_lines: 400
   run_timeout_min: 90
+documents:
+  locations: []   # folders with architecture documents, shown in the dashboard
+  assets: []      # more folders that HTML pages may load files from
 stop_conditions:
   - review_queue_full
   - gate_misconfigured

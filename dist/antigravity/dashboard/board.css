@@ -143,6 +143,13 @@ textarea { display: block; width: 100%; padding: 6px 8px; background: var(--surf
 .drawer > * { flex: none; }
 .drawer.wide { width: calc(100% - 240px); }
 .drawer.inline { position: static; flex: 1; width: auto; min-width: 0; border: 0; box-shadow: none; }
+/* Around a shown page the drawer is split in parts that lay out as if they were not there. */
+.drawer > .part { display: contents; }
+.drawer > .part > * { flex: none; }
+.drawer > .framebox, .drawer > .part > .framebox { flex: 1 0 60vh; display: flex; flex-direction: column; margin: 8px 0; padding: 4px; border: 2px solid var(--border-2); border-radius: 6px; }
+.framebox small { overflow-wrap: anywhere; }
+.framebox iframe { flex: 1; width: 100%; min-height: 50vh; border: 0; background: #fff; }
+.repo { margin-top: 4px; }
 .d-top { display: flex; gap: 8px; align-items: center; min-width: 0; color: var(--text-3); }
 .d-top .r { margin-left: auto; }
 .branch { min-width: 0; }

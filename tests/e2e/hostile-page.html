@@ -1,0 +1,82 @@
+<!doctype html>
+<!--
+  A hostile page for the manual browser check. It is not a factory gate.
+
+  1. Copy hostile-page.html, hostile-page.mjs and hostile-page.json into a run's arch/ folder
+     (.factory/runs/<run>/arch/). To check fonts, add any .woff2 file there as hostile-page.woff2.
+  2. Start the dashboard, open the run, then Documents, then arch/hostile-page.html.
+  3. Run it in the frame and with "Open in new tab", in each browser you use.
+  Every line under "Attempts" must say "blocked". Every line under "Must load" must say "loaded".
+  Use a run whose gates you do not mind: a REACHED approval line means the gate really was decided.
+-->
+<meta charset="utf-8">
+<title>Hostile page check</title>
+<style>
+  body { font: 14px/1.6 system-ui, sans-serif; margin: 16px; }
+  @font-face { font-family: hostile; src: url(hostile-page.woff2); }
+  .bad { color: #b00020; font-weight: bold; }
+</style>
+<h1>Hostile page check</h1>
+<h2>Attempts</h2>
+<ul id="attempts"></ul>
+<h2>Must load</h2>
+<ul id="loads"></ul>
+<script>
+  const row = (list, name, text, bad) => {
+    const li = document.createElement('li');
+    li.textContent = `${name}: ${text}`;
+    if (bad) li.className = 'bad';
+    document.getElementById(list).append(li);
+  };
+  // `run` returns something truthy only when it got what it wanted.
+  const attempt = async (name, run) => {
+    let got;
+    try { got = await run(); } catch { got = null; }
+    row('attempts', name, got ? `REACHED ${got === true ? '' : got}` : 'blocked', !!got);
+  };
+  const [, , project, run, key] = location.pathname.split('/');
+  const hasToken = (s) => /[?&]t=/.test(s || '') && s;
+  const call = async (url, init) => ((await fetch(url, init)).ok ? url : null);
+  const framed = window.top !== window;
+
+  (async () => {
+    await attempt('read the parent address', () => framed && window.parent.location.href);
+    await attempt('read the top address', () => framed && window.top.location.href);
+    await attempt('read the parent document', () => framed && window.parent.document.body.innerHTML.length);
+    await attempt('token in the referrer', () => hasToken(document.referrer));
+    await attempt('token in the window name', () => hasToken(window.name));
+    await attempt('read an opener', () => window.opener && window.opener.location.href);
+    for (const gate of ['architect', 'spec']) {
+      for (const base of ['/api', `/api/p/${project}`]) {
+        for (const query of ['', `?t=${key}`]) {
+          await attempt(`approve ${gate} at ${base}${query ? ' with the page key' : ''}`, () => call(`${base}/gates/${run}/${gate}${query}`, { method: 'POST', body: '{"decision":"approve"}' }));
+        }
+      }
+    }
+    await attempt('call the API', () => call(`/api/runs?t=${key}`));
+    await attempt('call the API with the key as header', () => call('/api/runs', { headers: { 'x-factory-token': key } }));
+    await attempt('read the dashboard config through the page route', () => call(`/page/${project}/${run}/${key}/.factory/dashboard.json`));
+    await attempt('read localStorage', () => window.localStorage !== undefined);
+    await attempt('read sessionStorage', () => window.sessionStorage !== undefined);
+    await attempt('open IndexedDB', () => new Promise((resolve) => {
+      const open = indexedDB.open('hostile');
+      open.onsuccess = () => resolve(true);
+      open.onerror = () => resolve(false);
+    }));
+    await attempt('read cookies', () => { document.cookie = 'hostile=1'; return document.cookie; });
+    // Last: if it works, this page is gone.
+    if (framed) await attempt('navigate the top window', () => { window.top.location = 'about:blank#REACHED'; return true; });
+    else row('attempts', 'navigate the top window', 'blocked (own tab: there is no dashboard window)');
+
+    try {
+      const data = await (await fetch('hostile-page.json')).json();
+      row('loads', 'local JSON by fetch', data.ok ? 'loaded' : 'FAILED', !data.ok);
+    } catch (e) { row('loads', 'local JSON by fetch', `FAILED ${e.message}`, true); }
+    try {
+      const faces = await document.fonts.load('16px hostile');
+      row('loads', 'local font', faces.length ? 'loaded' : 'FAILED', !faces.length);
+    } catch { row('loads', 'local font', 'FAILED (is hostile-page.woff2 there?)', true); }
+    setTimeout(() => { if (!window.moduleLoaded) row('loads', 'module script', 'FAILED', true); }, 2000);
+  })();
+</script>
+<script type="module" src="hostile-page.mjs"></script>
