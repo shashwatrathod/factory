@@ -192,11 +192,11 @@ test('init writes once and changes nothing the second time', (t) => {
   fs.rmSync(path.join(root, '.factory'), { recursive: true });
   write(root, 'package.json', '{"scripts":{"test":"node --test"}}');
   write(root, 'CLAUDE.md', 'mine\n');
-  const first = init.write(root, { purpose: 'x', protected_paths: ['migrations/**'] });
+  const first = init.write(root, { purpose: 'x', protected_paths: ['migrations/**'], mode: 'team' });
   assert.ok(first.created.includes('.factory/factory.yaml'));
   assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), 'mine\n@AGENTS.md\n');
   assert.deepEqual(loadConfig(root).paths.protected, ['migrations/**']);
-  const second = init.write(root, { purpose: 'x', protected_paths: ['migrations/**'] });
+  const second = init.write(root, { purpose: 'x', protected_paths: ['migrations/**'], mode: 'team' });
   assert.deepEqual([second.created, second.updated, second.proposed], [[], [], []]);
 });
 

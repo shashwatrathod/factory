@@ -10,7 +10,8 @@ Run factoryctl as: `node "<SKILL_DIR>/../../bin/factoryctl.mjs"`. Arguments: `$A
 ## Inside a run
 
 Spawn `factory-triager` with `invoke_subagent` with that custom agent. Give it the task (for an issue:
-`gh issue view <n> --json title,body,comments,labels`), the run directory and the factoryctl command.
+`gh issue view <n> --json title,body,comments,labels`), the run directory, the charter's path (the `charter`
+field of `run next`, or of `factoryctl config paths`) and the factoryctl command.
 
 Then read `triage.json`. It must carry a `summary` array of 3 to 5 strings (the board shows the first one
 as the run's status line); if it is missing, ask the triager once to add it.

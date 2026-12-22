@@ -2,8 +2,8 @@
 
 This repository runs a software factory (tier: {{tier}}).
 
-- Policy: `docs/factory/CHARTER.md` (human-owned). Configuration: `.factory/factory.yaml`.
-- Architecture decisions: `docs/factory/decisions/`.
+- Policy: `{{charter}}` (human-owned). Configuration: `.factory/factory.yaml`.
+- Architecture decisions: `{{decisions}}/`.
 - Pipeline: triage → architect (with your approval when a design is needed) → spec → implement → verify → draft PR → human review.
 - Start work with the factory's `run` command; see status with `status`.
 

@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { FactoryError, slugify, matchAny } from './util.mjs';
 import { addEvent } from './run.mjs';
+import { ignoreRuntime } from './layout.mjs';
 
 const LOCKFILES = [
   'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'package.json',
@@ -87,6 +88,7 @@ export function installDeps(root, cfg, workdir, { log, runId, force = false } = 
   const res = logged('docker', [...dockerArgs(root, cfg, workdir, { network: true, runId, name }), tag, 'sh', '-c', cfg.sandbox.deps_command],
     { log, echo: false, timeoutMs: cfg.limits.run_timeout_min * 60000 });
   if (res.code !== 0) throw new FactoryError(`dependency install failed:\n${res.output.slice(-4000)}`, 2);
+  ignoreRuntime(root, 'cache');
   fs.mkdirSync(path.dirname(marker), { recursive: true });
   fs.writeFileSync(marker, new Date().toISOString());
   return { cached: false };

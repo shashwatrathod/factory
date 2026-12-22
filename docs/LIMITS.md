@@ -5,6 +5,10 @@
   to describe the implementation to the verifier. Code checks that evidence exists, not who wrote it.
 - **The sandbox isolates test runs, not the agent.** Claude Code and Antigravity run on your machine
   with the permissions you gave them.
+- **Private factory files have no history or backup.** In private mode (the default) nothing in `.factory/` is
+  committed: a full `git clean`, or a teammate's team-mode commit, can destroy the charter and config. The hook stops
+  an agent from deleting `.factory/` or running `git clean -x`; it does not stop you, and `cd .factory` followed by an
+  edit can get past it.
 - **Run state is local.** `.factory/runs/` is not committed. A run parked on an ephemeral CI or cloud
   machine cannot be resumed elsewhere; `revise` can rebuild a run from its PR.
 - **No issue trigger in Claude routines.** Use the GitHub Action or a schedule.

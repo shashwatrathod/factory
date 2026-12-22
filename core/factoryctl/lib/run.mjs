@@ -3,6 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { assetDir, FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
 import { loadConfig, TIERS } from './config.mjs';
+import { HUMAN_OWNED, ignoreRuntime, policyFiles } from './layout.mjs';
+import { copyPolicy, liveFiles, policyChanges, requireUnchangedPolicy } from './policy.mjs';
 
 export const runsDir = (root) => path.join(root, '.factory', 'runs');
 export const runDir = (root, id) => path.join(runsDir(root), id);
@@ -33,6 +35,7 @@ export function saveRun(root, run) {
 export const listRuns = (root) => {
   if (!fs.existsSync(runsDir(root))) return [];
   return fs.readdirSync(runsDir(root))
+    .filter((id) => !id.startsWith('.')) // the folder's own .gitignore
     .map((id) => readJson(path.join(runDir(root, id), 'run.json')))
     .filter(Boolean)
     .sort((a, b) => b.created.localeCompare(a.created));
@@ -82,7 +85,9 @@ export function newRun(root, { task, issue, unattended = false, arch }) {
     created: now(),
     stages: cfg.pipeline.map((s) => ({ ...s, status: 'pending', iterations: 0, red: 0, verdict: null })),
   };
+  ignoreRuntime(root, 'runs');
   for (const sub of ['arch', 'spec', 'logs', 'gates']) fs.mkdirSync(path.join(runDir(root, id), sub), { recursive: true });
+  run.policy = copyPolicy(root, runDir(root, id));
   saveRun(root, run);
   writeFile(currentFile(root), id + '\n');
   addEvent(root, id, 'run.created', { task, issue: run.issue, unattended });
@@ -122,11 +127,9 @@ export function fingerprint(root, run) {
   return hash.digest('hex');
 }
 
-const HUMAN_OWNED = ['docs/factory/CHARTER.md', '.factory/factory.yaml'];
-
 export function diffLines(run, cfg) {
   if (!run.worktree || !fs.existsSync(run.worktree)) return 0;
-  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, 'docs/factory/decisions/**'];
+  const exclude = [...cfg.paths.tests, ...cfg.paths.generated, 'docs/factory/decisions/**', '.factory/decisions/**'];
   // Each slice is counted from where the previous slice ended, so a run of several small slices is not stopped by their sum.
   const out = git(run.worktree, ['diff', '--numstat', run.slice_base || run.base], { allowFail: true }) || '';
   return out.split('\n').filter(Boolean).reduce((sum, line) => {
@@ -209,13 +212,80 @@ function provideTemplates(root, run, stage) {
   }
 }
 
+/** Throws when the policy changed since the run started. */
+export const checkPolicy = (root, run) => requireUnchangedPolicy(root, runDir(root, run.id), run.policy);
+
+export const changedPolicy = (root, run) => policyChanges(root, runDir(root, run.id), run.policy);
+
+/** The pipeline is over: nothing more will rely on evidence from this run unless a revision reopens it. */
+export const isFinished = (run) => ['pr_open', 'done', 'failed'].includes(run.status);
+
+const OVERTAKEN = 'policy was accepted while this was under way; nothing was recorded, run it again';
+
+/**
+ * Called before evidence is saved. Takes the run as it is on disk now, so that an older copy cannot undo an accept,
+ * and refuses when the policy was accepted or changed since the work began.
+ */
+export function reloadForEvidence(root, run) {
+  const fresh = loadRun(root, run.id);
+  if ((fresh.policy_accepts ?? 0) !== (run.policy_accepts ?? 0)) throw new FactoryError(OVERTAKEN, 2);
+  checkPolicy(root, fresh);
+  Object.assign(run, fresh);
+}
+
+/**
+ * A verdict from a reviewer that was already at work when the policy was accepted says nothing about the new one.
+ * Its own stage decides, when that is running: starting it again after the accept is enough. Otherwise the reviewer
+ * belongs to a revise stage.
+ */
+export function refuseOvertakenReview(run, id) {
+  const running = (name) => run.stages.find((s) => s.id === name && s.status === 'running');
+  const stage = running(id) || running('revise');
+  if (stage?.overtaken) {
+    throw new FactoryError(`policy was accepted while this was under way; nothing was recorded. Start the ${stage.id} stage again (run stage start ${stage.id}), then the reviewer`, 2);
+  }
+}
+
+// The stages that produce or rely on evidence.
+const CHECKED_STAGES = ['implement', 'revise', 'verify', 'critique', 'pr'];
+
+/** A human accepts the changed policy. Evidence gathered under the old one no longer counts. */
+export function acceptPolicy(root, run) {
+  for (const rel of Object.values(liveFiles(root))) {
+    if (!fs.existsSync(path.join(root, rel))) throw new FactoryError(`cannot accept: ${path.join(root, rel)} is missing`, 2);
+  }
+  const files = policyChanges(root, runDir(root, run.id), run.policy);
+  if (!files.length) return files;
+  // Cleared and saved before the copy is replaced: after a crash the run still refuses, and accept is run again.
+  run.gate = null;
+  run.revert_check = null;
+  run.policy_accepts = (run.policy_accepts ?? 0) + 1;
+  // A run parked for this decision, not at a gate, carries on.
+  if (run.status === 'awaiting_human' && !run.stages.some((s) => s.status === 'gated')) run.status = 'running';
+  for (const stage of run.stages) {
+    if (stage.status === 'running' && ['verify', 'critique', 'revise'].includes(stage.id)) stage.overtaken = true;
+    if (stage.id !== 'verify' && stage.id !== 'critique') continue;
+    stage.verdict = null;
+    stage.iterations = 0; // the rounds spent reviewing under the old policy do not count
+    // A skipped one too: the accepted config may make it apply, and `run next` skips it again if not.
+    if (['ok', 'gated', 'skipped'].includes(stage.status)) stage.status = 'pending';
+  }
+  saveRun(root, run);
+  run.policy = copyPolicy(root, runDir(root, run.id));
+  saveRun(root, run);
+  addEvent(root, run.id, 'policy.accepted', { files });
+  return files;
+}
+
 export function startStage(root, run, id) {
   const stage = stageOf(run, id);
+  if (CHECKED_STAGES.includes(id)) checkPolicy(root, run);
   refuseIfBlocked(run);
   stage.status = 'running';
   stage.iterations += 1;
   stage.red = 0;
   stage.verdict = null;
+  delete stage.overtaken;
   // New code needs new evidence: nothing from an earlier attempt counts.
   if (id === 'implement' || id === 'revise') {
     run.gate = null;
@@ -251,16 +321,22 @@ function unmet(root, run, stage, cfg) {
     if (stage.verdict?.verdict !== 'ACCEPT') return `no ACCEPT verdict recorded for ${stage.id}`;
     if (stale(stage.verdict)) return 'files changed after the verdict; verify again';
   }
-  const verify = run.stages.find((x) => x.id === 'verify');
-  const needsVerify = (stage.id === 'pr' || stage.id === 'revise') && verify && verify.enabled !== false && verify.status !== 'skipped';
-  if (needsVerify && verify.verdict && stale(verify.verdict)) return 'files changed after verify accepted them';
-  if (stage.id === 'revise' && needsVerify && verify.verdict?.verdict !== 'ACCEPT') return 'verify has not accepted the revised change';
+  if (stage.id === 'pr' || stage.id === 'revise') {
+    // Every reviewer that applies to the change as it now is must have accepted it as it now is. A run rebuilt from
+    // its PR has stages marked done without a verdict, so the status alone proves nothing.
+    for (const review of run.stages.filter((x) => x.id === 'verify' || x.id === 'critique')) {
+      if (review.enabled === false || review.status === 'skipped' || !evalCondition(review.when, { root, run, cfg })) continue;
+      if (review.verdict?.verdict !== 'ACCEPT') return `${review.id} has not accepted the ${stage.id === 'revise' ? 'revised ' : ''}change`;
+      if (stale(review.verdict)) return `files changed after ${review.id} accepted them`;
+    }
+  }
   if (stage.id === 'pr' && !run.pr) return 'record the PR first: run set pr=<url>';
   return null;
 }
 
 export function endStage(root, run, id, { status = 'ok', note = '' } = {}) {
   if (!['ok', 'fail', 'skipped'].includes(status)) throw new FactoryError('status must be ok, fail or skipped');
+  if (CHECKED_STAGES.includes(id)) checkPolicy(root, run);
   const cfg = loadConfig(root);
   const stage = stageOf(run, id);
   if (status === 'skipped' && ['implement', 'verify', 'pr'].includes(id)) throw new FactoryError(`${id} cannot be skipped by hand`);
@@ -368,6 +444,7 @@ export function nextAction(root, run) {
       run: run.id,
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
+      ...policyFiles(root),
       unattended: run.unattended,
     };
   }

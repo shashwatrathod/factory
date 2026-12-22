@@ -6,7 +6,7 @@
 <task, and "Closes #N" for an issue>
 
 ## Design
-<ADR link and the decision in two sentences, or "No design change">
+<ADR link and the decision in two sentences (private mode: the record's text, with no link), or "No design change">
 
 ## Behaviours and tests
 | Behaviour | Test |
