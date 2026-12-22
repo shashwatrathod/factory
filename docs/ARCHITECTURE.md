@@ -36,7 +36,8 @@ line per settled run.
 The policy sits beside it: `.factory/CHARTER.md`, `factory.yaml`, `decisions/` and `sandbox/`, private by default and
 committed in team mode (`lib/layout.mjs`; older setups keep `docs/factory/`). In team mode approved decisions are
 committed to the decisions folder, and the PR body carries the spec and evidence, so what matters survives the machine.
-In private mode decisions stay on the machine and their text goes into the PR body.
+In private mode decisions stay on the machine and their text goes into the PR body. Each run also keeps the charter and
+config it started with (`policy/`, `lib/policy.mjs`), and stops until a human accepts a change.
 
 ## Dashboard
 

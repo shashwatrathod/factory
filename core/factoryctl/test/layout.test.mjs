@@ -467,6 +467,33 @@ test('B-18 deleting the factory is denied', (t) => {
   }
 });
 
+test('B-17 wildcard, brace and find deletes of policy are denied', (t) => {
+  const root = repo(t);
+  init.write(root, {});
+  for (const command of [
+    'rm -f .factory/*.md', 'rm -rf .factory/{CHARTER.md,cache}', 'mv .factory/*.yaml /tmp', 'find .factory -delete', 'rm -rf .factory/decisions',
+    'rm -r .factory/decisions/', 'rm .factory/decisions/ADR-1.md', 'rm -f .factory/decisions/*', 'mv .factory/decisions /tmp', 'rm -rf .factory/sandbox',
+    'rm .factory/sandbox/Docker*', 'rm -rf .factory/c*', 'rm -f .factory/{*,.*}', 'rm -rf .fact*', 'rm -rf .*', 'rm -rf .factory{,.bak}', 'rm -rf .factory/{cache,decisions}',
+    `rm -f ${root}/.factory/*.md`, 'find .factory -name "*.md" -delete', 'find .factory/decisions -type f -exec rm {} \\;', `find ${root}/.factory -delete`,
+    'find docs/factory -delete', 'rm -rf docs/factory/decisions', 'rm -f docs/factory/*.md', 'mv -t /tmp .factory/*.yaml', 'unlink .factory/decisions/ADR-1.md',
+  ]) assert.ok(guardCommand(command, { cwd: root }), command);
+  for (const command of [
+    'rm -rf .factory/cache', 'rm -rf .factory/cache/*', 'rm -f .factory/cache/{a,b}', 'rm .factory/worktrees/r1/*.log', 'rm -rf .factory/worktrees/r1/{dist,build}',
+    'rm -rf .factory/worktrees/r1/docs/*', 'mv .factory/cache/a /tmp', 'find .factory/worktrees/r1 -name "*.pyc" -delete', 'find .factory/cache -delete',
+    'find .factory -name "*.log"', 'find . -name "*.tmp" -delete', 'rm -f src/*.md', 'rm -rf *', 'rm -f .*.swp', 'rm .factory/sandbox/Dockerfile.factory-proposed',
+    'mv notes.md .factory/decisions/', 'cat .factory/decisions/*', 'ls .factory/{decisions,sandbox}',
+  ]) assert.equal(guardCommand(command, { cwd: root }), null, command);
+});
+
+test('B-12 init-mode team with unreadable Claude settings writes nothing', (t) => {
+  const root = repo(t);
+  init.write(root, {});
+  write(root, '.claude/settings.json', '{ not json');
+  const before = snapshot(root);
+  assert.throws(() => init.initTeam(root), /cannot read .*settings\.json/);
+  assert.deepEqual(snapshot(root), before);
+});
+
 test('B-19 charter path reaches prompts and sessions', (t) => {
   const root = repo(t);
   init.write(root, {});

@@ -52,6 +52,11 @@ is missing: do that work, never force it. Pass `feedback` to the agent when pres
 
 **`done`** — go to Finish.
 
+**Policy changed** — a gate, verdict or stage command that answers `policy changed since this run started` has
+done nothing. Show the user the difference between the named files and the copy in `<run_dir>/policy/`. Only when
+they approve it: `factoryctl run policy accept` (the harness asks them to confirm). Verify and critique then run
+again. Never restore or edit the files yourself. Unattended: run `factoryctl run park` and go to Finish.
+
 ## Delegating
 
 Spawn agents with the Agent tool (`subagent_type` as named, `model` from `run next` when given). A new agent knows nothing about this conversation, so its prompt must

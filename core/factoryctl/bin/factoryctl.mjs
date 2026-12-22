@@ -22,6 +22,7 @@ const HELP = `factoryctl: state, gates and sandbox for the software factory
   run new (--task <text> | --issue <n>) [--unattended] [--arch|--no-arch]
   run next | show | list | use <id> | park | sync | trigger <name> | block <reason>
   run retry                           continue a blocked run (a human confirms)
+  run policy accept                   accept a charter or config changed during the run (a human confirms)
   run stage start|end <stage> [--status ok|fail|skipped] [--note <text>]
   run set key=value ...               arch_needed, slices, pr, approved_paths
   check-stop
@@ -186,6 +187,10 @@ async function main(argv) {
       }
       if (sub === 'list') return print(runs.listRuns(root).map((r) => ({ id: r.id, status: r.status, task: r.task, pr: r.pr })));
       if (sub === 'use') { runs.setCurrent(root, more[0]); return print(`current run: ${more[0]}`); }
+      if (sub === 'policy' && more[0] === 'accept') {
+        const files = runs.acceptPolicy(root, run());
+        return print(files.length ? `policy accepted: ${files.join(', ')}` : 'policy unchanged');
+      }
       if (sub === 'sync') { runs.syncRuns(root); settle(root); return print('synced'); }
       if (sub === 'show') return print(run());
       if (sub === 'next') {

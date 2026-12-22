@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { assetDir, FactoryError, git, sh, now, readJson, writeJson, writeFile, slugify, matchAny } from './util.mjs';
 import { loadConfig, TIERS } from './config.mjs';
 import { HUMAN_OWNED, ignoreRuntime, policyFiles } from './layout.mjs';
+import { copyPolicy, liveFiles, policyChanges, requireUnchangedPolicy } from './policy.mjs';
 
 export const runsDir = (root) => path.join(root, '.factory', 'runs');
 export const runDir = (root, id) => path.join(runsDir(root), id);
@@ -86,6 +87,7 @@ export function newRun(root, { task, issue, unattended = false, arch }) {
   };
   ignoreRuntime(root, 'runs');
   for (const sub of ['arch', 'spec', 'logs', 'gates']) fs.mkdirSync(path.join(runDir(root, id), sub), { recursive: true });
+  run.policy = copyPolicy(root, runDir(root, id));
   saveRun(root, run);
   writeFile(currentFile(root), id + '\n');
   addEvent(root, id, 'run.created', { task, issue: run.issue, unattended });
@@ -210,8 +212,37 @@ function provideTemplates(root, run, stage) {
   }
 }
 
+/** Throws when the policy changed since the run started. */
+export const checkPolicy = (root, run) => requireUnchangedPolicy(root, runDir(root, run.id), run.policy);
+
+// The stages that produce or rely on evidence.
+const CHECKED_STAGES = ['implement', 'revise', 'verify', 'critique', 'pr'];
+
+/** A human accepts the changed policy. Evidence gathered under the old one no longer counts. */
+export function acceptPolicy(root, run) {
+  for (const rel of Object.values(liveFiles(root))) {
+    if (!fs.existsSync(path.join(root, rel))) throw new FactoryError(`cannot accept: ${path.join(root, rel)} is missing`, 2);
+  }
+  const files = policyChanges(root, runDir(root, run.id), run.policy);
+  if (!files.length) return files;
+  // Cleared and saved before the copy is replaced: after a crash the run still refuses, and accept is run again.
+  run.gate = null;
+  run.revert_check = null;
+  for (const stage of run.stages) {
+    if (stage.id !== 'verify' && stage.id !== 'critique') continue;
+    stage.verdict = null;
+    if (['ok', 'gated'].includes(stage.status)) stage.status = 'pending';
+  }
+  saveRun(root, run);
+  run.policy = copyPolicy(root, runDir(root, run.id));
+  saveRun(root, run);
+  addEvent(root, run.id, 'policy.accepted', { files });
+  return files;
+}
+
 export function startStage(root, run, id) {
   const stage = stageOf(run, id);
+  if (CHECKED_STAGES.includes(id)) checkPolicy(root, run);
   refuseIfBlocked(run);
   stage.status = 'running';
   stage.iterations += 1;
@@ -262,6 +293,7 @@ function unmet(root, run, stage, cfg) {
 
 export function endStage(root, run, id, { status = 'ok', note = '' } = {}) {
   if (!['ok', 'fail', 'skipped'].includes(status)) throw new FactoryError('status must be ok, fail or skipped');
+  if (CHECKED_STAGES.includes(id)) checkPolicy(root, run);
   const cfg = loadConfig(root);
   const stage = stageOf(run, id);
   if (status === 'skipped' && ['implement', 'verify', 'pr'].includes(id)) throw new FactoryError(`${id} cannot be skipped by hand`);

@@ -297,6 +297,7 @@ export function initTeam(root) {
     return { ...report, review: [] };
   }
   const { tier } = loadConfig(root);
+  readJson(path.join(root, '.claude/settings.json'), {}); // unreadable settings stop it before the first write
   const file = path.join(root, IGNORE);
   const old = unfinished ? IGNORE_FILES.private : fs.existsSync(file) ? read(root, IGNORE) : null;
   // The team rules go in first: if another rule still hides the config, nothing shared may change.

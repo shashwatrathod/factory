@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FactoryError, git, writeJson, now } from './util.mjs';
 import { loadConfig } from './config.mjs';
-import { addEvent, blockRun, changedFiles, fingerprint, runDir, saveRun } from './run.mjs';
+import { addEvent, blockRun, changedFiles, checkPolicy, fingerprint, runDir, saveRun } from './run.mjs';
 import { execute, executionMode, isTestFile } from './sandbox.mjs';
 import { ignoreRuntime } from './layout.mjs';
 
@@ -16,6 +16,7 @@ export function verdictLine(r) {
 
 /** Runs the quality gates for a level. Fails closed: anything required that cannot run is MISCONFIGURED. */
 export function runGates(root, level, run = null, { echo = true } = {}) {
+  if (run) checkPolicy(root, run);
   const cfg = loadConfig(root);
   if (!['fast', 'full', 'deep'].includes(level)) throw new FactoryError('level must be fast, full or deep');
   const workdir = workdirOf(root, run);
@@ -77,6 +78,7 @@ export function runGates(root, level, run = null, { echo = true } = {}) {
  * changed test files, and run the test gate. It must fail there.
  */
 export function revertCheck(root, run) {
+  checkPolicy(root, run);
   const cfg = loadConfig(root);
   if (!run.worktree) throw new FactoryError('this run has no worktree yet');
   const changed = changedFiles(root, run);
@@ -113,6 +115,7 @@ export function revertCheck(root, run) {
 }
 
 export function recordVerdict(root, run, stageId, verdict, findings) {
+  checkPolicy(root, run);
   const stage = run.stages.find((s) => s.id === stageId);
   if (!stage) throw new FactoryError(`unknown stage ${stageId}`);
   if (!['ACCEPT', 'REJECT'].includes(verdict)) throw new FactoryError('verdict must be ACCEPT or REJECT');

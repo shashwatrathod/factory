@@ -7,7 +7,7 @@ import { noteSpawn, resolveRun, spawnRun } from './attribution.mjs';
 import { HUMAN_OWNED, agentsSection, guarded, isSetUp, modeOf } from './layout.mjs';
 
 const PROTECTED = [...HUMAN_OWNED, '.factory/current'];
-const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json)/;
+const STATE_FILES = /\.factory\/runs\/[^\s'"]*(run\.json|events\.jsonl|gates\/|verify\.json|critique\.json|\/policy(\/|$))/;
 
 // `2>&1` and `>/dev/null` change no file.
 const HARMLESS_REDIRECT = /(?:\d|&)?>>?\s*(?:&\d|\/dev\/null)/g;
@@ -96,6 +96,74 @@ function cleansIgnored(segment) {
   return args.slice(0, end < 0 ? args.length : end).some((a) => /^["']?-[a-zA-Z]*[xX]/.test(a));
 }
 
+// What may have no other copy, by path segments. `tree` also covers everything inside.
+const IRREPLACEABLE = [
+  { path: '.factory' }, { path: '.factory/CHARTER.md' }, { path: '.factory/factory.yaml' }, { path: '.factory/.gitignore' },
+  { path: '.factory/current' }, { path: '.factory/decisions', tree: true }, { path: '.factory/sandbox' },
+  { path: '.factory/sandbox/Dockerfile' }, { path: '.factory/sandbox/compose.yaml' },
+  { path: 'docs/factory' }, { path: 'docs/factory/CHARTER.md' }, { path: 'docs/factory/decisions', tree: true },
+];
+const REMOVER = /(^|\/)(rm|mv|rmdir|unlink|shred)$/;
+
+/** `a{b,c}d` as the shell would expand it. */
+function braces(word) {
+  const group = word.match(/\{([^{}]*,[^{}]*)\}/);
+  if (!group) return [word];
+  return group[1].split(',').slice(0, 32)
+    .flatMap((part) => braces(word.slice(0, group.index) + part + word.slice(group.index + group[0].length)));
+}
+
+// As in the shell, a pattern that does not start with a dot matches no dot file.
+const segmentMatches = (pattern, name) => pattern === name ||
+  (/[*?[]/.test(pattern) && (pattern.startsWith('.') || !name.startsWith('.')) &&
+    globToRegExp(pattern.replace(/\*+/g, '*').replace(/\[[^\]]*\]/g, '?')).test(name));
+
+/** Path segments from the factory folder (or `docs/factory`) on, or null when the path does not reach it. */
+function policySegments(word, cwd) {
+  const relative = cwd && path.isAbsolute(word) ? path.relative(cwd, word) : word;
+  const parts = path.posix.normalize(relative.startsWith('..') ? word : relative || '.').split('/').filter((p) => p && p !== '.');
+  const at = parts.findIndex((p, i) => segmentMatches(p, '.factory') || (p === 'docs' && parts[i + 1] === 'factory'));
+  return at < 0 ? null : parts.slice(at);
+}
+
+/** Whether removing `segments` could take a policy or decision file with it. */
+const reaches = (segments) => IRREPLACEABLE.some(({ path: entry, tree }) => {
+  const names = entry.split('/');
+  if (tree ? segments.length < names.length : segments.length !== names.length) return false;
+  if (segments.at(-1).endsWith('.factory-proposed')) return false;
+  return names.every((name, i) => segmentMatches(segments[i], name));
+});
+
+/** Whether a shell segment deletes or moves policy by a wildcard, braces, `find` or by naming a folder of it. */
+function removesPolicy(segment, cwd) {
+  const words = segment.replace(HARMLESS_REDIRECT, ' ').split(/\s+/)
+    .map((w) => w.replace(/["']/g, '').replace(/^[\\(`$]+|[)`&]+$/g, '')).filter(Boolean);
+  const find = words.findIndex((w) => /(^|\/)find$/.test(w));
+  if (find >= 0 && words.some((w, i) => w === '-delete' || (/^-(exec|ok)/.test(w) && REMOVER.test(words[i + 1] || '')))) {
+    const rest = words.slice(find + 1);
+    const end = rest.findIndex((w) => /^[-!(]/.test(w) || w === '');
+    // `find` walks everything below its starting points.
+    return rest.slice(0, end < 0 ? rest.length : end).flatMap(braces).some((root) => {
+      const segments = policySegments(root, cwd);
+      return segments !== null && IRREPLACEABLE.some(({ path: entry, tree }) => {
+        const names = entry.split('/');
+        return (tree || segments.length <= names.length) && segments.slice(0, names.length).every((s, i) => segmentMatches(s, names[i]));
+      });
+    });
+  }
+  const at = words.findIndex((w) => REMOVER.test(w));
+  if (at < 0) return false;
+  const rest = words.slice(at + 1);
+  const moves = words[at].endsWith('mv');
+  const into = moves ? rest.findIndex((w) => /^(-[a-zA-Z]*t|--target-directory)$/.test(w)) : -1;
+  const named = moves && rest.some((w) => /^(-[a-zA-Z]*t|--target-directory)/.test(w));
+  const args = rest.filter((w, i) => !w.startsWith('-') && !(into >= 0 && i === into + 1));
+  return (moves && !named ? args.slice(0, -1) : args).flatMap(braces).some((word) => {
+    const segments = policySegments(word, cwd);
+    return segments !== null && reaches(segments);
+  });
+}
+
 const defaultBranches = (cwd) => {
   const head = git(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { allowFail: true });
   return [...new Set(['main', 'master', head?.replace(/^origin\//, '')].filter(Boolean))];
@@ -127,6 +195,8 @@ export function guardCommand(command, { cwd } = {}) {
     if (cleansIgnored(seg)) return 'git clean with -x or -X would delete ignored factory files; only a human may do that';
     if (writesTo(seg, (w) => PROTECTED.some((p) => w.includes(p)), cwd)) return 'the charter and factory config are human-owned';
     if (writesTo(seg, (w) => STATE_FILES.test(w), cwd)) return 'run state is changed only through factoryctl';
+    // After the two checks above, which give a more exact reason for a file named outright.
+    if (removesPolicy(seg, cwd)) return 'that would delete or move factory policy or decision files, which may have no other copy; only a human may do that';
   }
   return null;
 }
@@ -145,6 +215,7 @@ export function humanDecision(command) {
   if (!/factoryctl/.test(command)) return null;
   if (/\bgate\s+decide\b[^;&|\n]*\bapprove\b/.test(command)) return 'approve this gate';
   if (/\brun\s+retry\b/.test(command)) return 'want to retry this blocked run';
+  if (/\bpolicy\b[^;&|\n]*\baccept\b/.test(command)) return 'accept the changed charter or config';
   if (/\brun\s+set\b[^;&|\n]*\bapproved_paths=/.test(command)) return 'allow changes to these protected paths';
   return null;
 }

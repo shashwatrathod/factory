@@ -46,6 +46,14 @@ back to private is manual.
 Setups made earlier keep `docs/factory/CHARTER.md` and `docs/factory/decisions/`; nothing moves by itself. `run new` (and
 `revise --pr` when it rebuilds a run) refuses to start without a charter and a config.
 
+### A change during a run
+
+Each run keeps a copy of the charter and config in `<run_dir>/policy/`. If a live file differs by any byte or is deleted,
+`gates`, `revert-check`, `verdict` and `run stage start|end` for implement, revise, verify, critique and pr refuse, in both
+modes. Restore the file, or have a human run `factoryctl run policy accept [--run <id>]`: it replaces the copy, clears the
+gate result, revert-check and verdicts, and sets finished verify and critique stages back to pending. Each run is accepted
+on its own. Runs started before this check have no copy and are not checked. Edits to the sandbox Dockerfile are not caught.
+
 ## Several repositories
 
 `factoryctl projects add [--path <dir>]`, `projects list [--json]` and `projects remove <id>` keep a list of
