@@ -592,7 +592,10 @@ async function boot() {
   const closeMenu = () => { $('app').className = 'app'; };
   window.addEventListener('hashchange', () => { closeMenu(); route(); });
   $('menu-btn').addEventListener('click', () => { $('app').className = $('app').className === 'app open' ? 'app' : 'app open'; });
-  $('econ-open').addEventListener('click', closeMenu);
+  // A choice in the sidebar closes it even when the address stays the same, as do a tap outside and Escape.
+  $('side').addEventListener('click', (e) => { if (e.target.closest?.('a,button')) closeMenu(); });
+  $('scrim').addEventListener('click', closeMenu);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('nav').addEventListener('change', (e) => {
     if (e.target.matches?.('select.nav-select')) location.hash = e.target.value === 'all' ? '#all' : `#p=${e.target.value}`;
   });

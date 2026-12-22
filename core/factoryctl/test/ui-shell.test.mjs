@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderBoard, renderColumns, paint } from '../dashboard/board.js';
-import { renderDrawer, newUi } from '../dashboard/drawer.js';
+import { renderDrawer, createDrawer, newUi } from '../dashboard/drawer.js';
 import { buildNav, parseHash, renderNav } from '../dashboard/nav.js';
 
 const DASH = fileURLToPath(new URL('../dashboard/', import.meta.url));
@@ -71,7 +71,7 @@ async function page(t, tag, routes, { hash = '', mode = 'single' } = {}) {
     await flush();
   };
   return {
-    els, urls, doc, loc, click,
+    els, urls, doc, loc, click, win,
     stream: () => stream,
     drawer: () => made.at(-1),
     go: async (next) => { loc.hash = next; win.hashchange(); await flush(); },
@@ -153,6 +153,49 @@ test('ui B-11 narrow, touch, motion', async (t) => {
   assert.equal(p.els.app.className, 'app open');
   await p.go('#v=runs');
   assert.equal(p.els.app.className, 'app', 'choosing a place closes the menu');
+});
+
+test('ui B-11 the opened sidebar closes without an address change', async (t) => {
+  const p = await page(t, 'menu-close', () => json(board()), { hash: '#v=runs' });
+  const app = p.doc.getElementById('app');
+  const open = async () => { app.className = 'app'; await p.click(p.els['menu-btn'], 'none'); assert.equal(app.className, 'app open'); };
+  await open();
+  await p.click(p.els.side, 'a'); // Runs, while the address is already #v=runs
+  assert.equal(p.loc.hash, '#v=runs');
+  assert.equal(app.className, 'app', 'a sidebar link');
+  await open();
+  await p.click(p.els.side, 'button'); // Costs
+  assert.equal(app.className, 'app', 'a sidebar button');
+  await open();
+  await p.click(p.els.side, 'none');
+  assert.equal(app.className, 'app open', 'a tap on nothing in the sidebar keeps it');
+  await p.click(p.els.scrim, 'none');
+  assert.equal(app.className, 'app', 'a tap outside');
+  await open();
+  p.win.keydown({ key: 'a' });
+  assert.equal(app.className, 'app open');
+  p.win.keydown({ key: 'Escape' });
+  assert.equal(app.className, 'app', 'Escape');
+
+  assert.match(file('board.html'), /<div id="scrim" class="scrim"><\/div>/);
+  const css = file('board.css');
+  const narrow = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)[1];
+  assert.match(narrow, /\.app\.open \.scrim\s*\{[^}]*display:\s*block/);
+  assert.match(css.replace(narrow, ''), /\.scrim\s*\{[^}]*display:\s*none/);
+});
+
+test('ui B-16 a board refetch keeps the panel\'s load error', () => {
+  const el = { innerHTML: '', scrollTop: 0, hidden: true, focus() {} };
+  const dr = createDrawer({ apiBase: '/api', api: async () => '', el });
+  dr.open('r1');
+  dr.fail('r1', 'not found');
+  dr.note(''); // what every successful board fetch does, before the run is asked for again
+  assert.ok(el.innerHTML.includes('Could not load this run: not found'));
+  dr.show(detail());
+  assert.ok(!el.innerHTML.includes('Could not load'), 'cleared by the run loading');
+  dr.fail('r1', 'boom');
+  dr.note('');
+  assert.ok(el.innerHTML.includes('Could not load this run: boom') && el.innerHTML.includes('factory/r1'), 'the content stays');
 });
 
 test('ui B-12 columns and rails', () => {

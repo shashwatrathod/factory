@@ -29,7 +29,7 @@ const nowOf = (ui) => (typeof ui.now === 'function' ? ui.now() : ui.now ?? Date.
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}</tbody></table></div>`;
 
 /** The drawer's own state: what the operator chose, kept across re-renders. */
-export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, ...over });
+export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, ...over });
 
 // ---- documents ---------------------------------------------------------------------------------
 
@@ -254,7 +254,7 @@ export function renderDrawer(d, ui = {}) {
   const title = card.title || d.task;
   return `<div class="d-head"><b class="title">${card.issue ? `#${esc(card.issue)} ` : ''}${esc(title)}</b>${chip(d.status)}<button class="close" data-close="1" aria-label="Close">×</button></div>
 ${taskBlock(d.task, title, ui.fullTask)}<p class="meta">${esc(facts)}</p>${pipeline(d.stages)}
-${ui.note ? `<p class="banner" role="alert">${esc(ui.note)}</p>` : ''}${d.reason ? `<p class="banner">${esc(d.reason)}</p>` : ''}${needsBlock(d, card, ui)}
+${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : ''}${d.reason ? `<p class="banner">${esc(d.reason)}</p>` : ''}${needsBlock(d, card, ui)}
 <nav class="row tabs" role="tablist">${TABS.map(([k, label]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-tab="${k}">${label}</button>`).join('')}</nav>
 <div class="d-body" role="tabpanel">${body}</div>`;
 }
@@ -277,7 +277,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     if (!active) ui.scroll = el.scrollTop;
     // Without a run yet there is still a way to close the panel.
     el.innerHTML = detail ? renderDrawer(detail, ui)
-      : `<div class="d-head"><b class="title">Run</b><button class="close" data-close="1" aria-label="Close">×</button></div>${ui.note ? `<p class="banner" role="alert">${esc(ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
+      : `<div class="d-head"><b class="title">Run</b><button class="close" data-close="1" aria-label="Close">×</button></div>${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
     for (const r of el.querySelectorAll?.('tr[data-agent]') || []) r.tabIndex = 0; // agent rows are reachable by keyboard
     el.scrollTop = ui.scroll;
   }
@@ -341,7 +341,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     },
     show(d) {
       if (stopped || !run || d?.id !== run) return;
-      detail = d;
+      [detail, ui.failed] = [d, ''];
       paint();
       sync();
     },
@@ -352,7 +352,7 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     },
     fail(id, message) {
       if (stopped || id !== run) return;
-      ui.note = `Could not load this run: ${message}`;
+      ui.failed = `Could not load this run: ${message}`;
       paint();
     },
     click(data) {
