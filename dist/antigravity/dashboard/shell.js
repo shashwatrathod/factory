@@ -34,7 +34,9 @@ export function renderMenu({ all = false, project = null, cards = [] }) {
   return `<a class="item on" data-k="v-runs" aria-current="page" href="${esc(formatAddress({ project }))}">${ICON_RUNS}Runs${open ? `<span class="n">${open}</span>` : ''}</a>`;
 }
 
-export const errorText = (message) => (message === 'missing or wrong token' ? 'This link is out of date. Open the address printed by the dashboard command.' : message);
+/** The server's answer to a token it does not know. */
+export const BAD_TOKEN = 'missing or wrong token';
+export const errorText = (message) => (message === BAD_TOKEN ?'This link is out of date. Open the address printed by the dashboard command.' : message);
 
 /** `at` is when the shown content was made (ms); the time is in the browser's zone. */
 export function stoppedText(at) {

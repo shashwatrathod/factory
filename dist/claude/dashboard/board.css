@@ -174,9 +174,14 @@ tr[data-agent]:hover td, tr.pick:hover td, tr.sel td { background: var(--raised)
 .ov-total { margin: 10px 0 0; }
 
 @media (pointer: coarse) {
-  button, select, summary, .item, .nav-tab, .older-run, tr[data-agent], tr.pick { min-height: 44px; }
+  button, select, summary, textarea, .item, .nav-tab, .older-run, .ov-list li { min-height: 44px; }
   button { min-width: 44px; }
   .card .hit { min-width: 0; }
+  /* A table row ignores min-height; height is its minimum. */
+  tr[data-agent], tr.pick, .overview tr { height: 44px; }
+  .need a, .ov-list a, .overview a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  /* A link inside prose: padding grows the hit area without moving the lines. */
+  .md a { padding-block: 14px; }
 }
 
 /* narrow screens: the sidebar opens from the Menu button, columns stack, rails go */

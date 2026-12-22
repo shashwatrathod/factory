@@ -9,7 +9,7 @@ import { createEconomics } from './economics.js';
 import { glyph } from './icons.js';
 import { apiBaseFor, buildNav, loadProjects, parseHash, renderNav, viewOf } from './nav.js';
 import { buildOverview, loadBoards, renderOverview } from './projects.js';
-import { errorText, formatAddress, parseAddress, renderMenu, stoppedText, tabTitle } from './shell.js';
+import { BAD_TOKEN, errorText, formatAddress,parseAddress, renderMenu, stoppedText, tabTitle } from './shell.js';
 
 const MIN_GAP_MS = 1000;
 const CHIPS = [['gate', 'Gate'], ['verifier', 'Verifier'], ['critic', 'Critic']];
@@ -342,7 +342,12 @@ export function createController({ apiBase, token = '', fetchFn, EventSourceCtor
       source.onopen = () => { if (!stopped) { view.live('live'); refetch.poke(); } };
       source.onmessage = (e) => { if (!stopped) refetch.changed(e.data); };
       source.addEventListener('cost', (e) => { if (!stopped) refetch.cost(e.data); });
-      source.onerror = () => { if (!stopped) view.live('disconnected'); };
+      source.onerror = () => {
+        if (stopped) return;
+        view.live('disconnected');
+        // The stream does not say why. A restarted server refuses the old token, which only a request shows.
+        loadProjects(api).catch((e) => { if (!stopped && e.message === BAD_TOKEN) view.error(e.message); });
+      };
     },
     decide: async (run, gate, decision) => !stopped && decide({ apiBase, run, gate, decision, drafts, api, banner: (m) => view.error(m), refetch: refetch.poke, stopped: () => stopped }),
     /** Every run, however old: asked when the operator presses Show or Try again, and `quiet`ly to bring that list up to date. */
@@ -381,6 +386,8 @@ function clearPage() {
 function showError(message) {
   $('error').textContent = errorText(message);
   $('error').hidden = !message;
+  // A server that refuses the token is running: it did not stop.
+  if (message === BAD_TOKEN) $('stopped').hidden = true;
 }
 
 /** `at` is when the shown content was made, or null before there is any. */
@@ -530,6 +537,8 @@ function mountProject(apiBase, name) {
     for (const el of document.querySelectorAll('[data-base]')) el.textContent = duration(Number(el.dataset.base) + Date.now() + offset - Number(el.dataset.at));
   }, 1000);
   const go = (run) => {
+    // Costs lies over the board and the panel; an unchanged address (the project list refresh) leaves it open.
+    if (run !== selected) econ.close();
     following = true;
     if (run) openRun(run);
     else drawer.close();
@@ -540,6 +549,7 @@ function mountProject(apiBase, name) {
   ctl.start();
   return {
     go,
+    uncover: () => econ.close(),
     stop() {
       clearInterval(tick);
       regions.needs.removeEventListener('click', click);
@@ -586,7 +596,7 @@ function mountAll(onPayload) {
     },
   });
   ctl.start();
-  return { go() {}, stop() { ctl.stop(); econ.stop(); clearPage(); } };
+  return { go() {}, uncover: () => econ.close(), stop() { ctl.stop(); econ.stop(); clearPage(); } };
 }
 
 /** The page: draws the project list from the server's and keeps exactly one view mounted for the hash. */
@@ -613,6 +623,8 @@ async function boot() {
   // A choice in the sidebar closes it even when the address stays the same, as do a tap outside and Escape.
   $('side').addEventListener('click', (e) => { if (e.target.closest?.('a,button')) closeMenu(); });
   $('scrim').addEventListener('click', closeMenu);
+  // A project link goes to that project's board, also when the address already names it.
+  $('nav').addEventListener('click', (e) => { if (e.target.closest?.('a')) view.uncover(); });
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('nav').addEventListener('change', (e) => {
     if (e.target.matches?.('select.nav-select')) location.hash = e.target.value === 'all' ? '#all' : `#p=${e.target.value}`;

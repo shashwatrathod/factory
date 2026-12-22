@@ -33,7 +33,7 @@ const html = (c) => renderColumns(board({ cards: [c] }));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** Boots board.js over a fake document. `routes(url)` answers every request but the project list. */
-async function page(t, tag, routes, { hash = '', mode = 'single' } = {}) {
+async function page(t, tag, routes, { hash = '', mode = 'single', projects } = {}) {
   const els = {};
   const made = [];
   const make = (id) => {
@@ -64,7 +64,8 @@ async function page(t, tag, routes, { hash = '', mode = 'single' } = {}) {
   put('setInterval', () => 0);
   put('clearInterval', () => {});
   put('fetch', async (url) => {
-    if (url === '/api/projects') return json({ mode, server_now: NOW, projects: [{ id: APP, name: 'demo', available: true }] });
+    if (url === '/api/projects' && projects?.()) return projects();
+    if (url === '/api/projects') return json({ mode,server_now: NOW, projects: [{ id: APP, name: 'demo', available: true }] });
     urls.push(url);
     return routes(url);
   });
@@ -158,6 +159,59 @@ test('ui B-09 opening a run closes Costs, which would cover it', async (t) => {
   await openCosts();
   await p.go('#v=runs&run=r2'); // Forward
   assert.equal(p.els.economics.hidden, true);
+});
+
+test('ui B-15 nothing covers the place navigated to', async (t) => {
+  const routes = (url) => {
+    if (url.endsWith('/economics')) return json({ runs: [] });
+    if (url.endsWith('/board')) return json(board({ cards: [card()] }));
+    return json(detail());
+  };
+  for (const [tag, hash] of [['same', `#p=${APP}`], ['other', `#p=${APP}&v=runs`], ['all', '#all']]) {
+    await t.test(tag, async (s) => {
+      const p = await page(s, `uncover-${tag}`, routes, { hash, mode: 'central' });
+      const openCosts = async () => { for (const fn of p.els['econ-open'].on.click) fn({ target: {} }); await flush(); assert.equal(p.els.economics.hidden, false); };
+      await openCosts();
+      await p.click(p.els.nav, 'none');
+      assert.equal(p.els.economics.hidden, false);
+      await p.click(p.els.nav, 'a'); // the current project's link, or All projects
+      assert.equal(p.els.economics.hidden, true);
+    });
+  }
+  await t.test('Back from an open run', async (s) => {
+    const p = await page(s, 'uncover-back', routes, { hash: '#v=runs' });
+    await p.click(p.els.cols, 'article.card[data-run]', { run: 'r1' });
+    for (const fn of p.els['econ-open'].on.click) fn({ target: {} });
+    await flush();
+    await p.back();
+    assert.equal(p.els.economics.hidden, true);
+  });
+});
+
+test('ui B-17 a server restarted with a new token says the link is out of date', async (t) => {
+  let answer = null;
+  const p = await page(t, 'restarted', () => json(board({ cards: [card()] })), { projects: () => answer?.() });
+  answer = () => { throw new TypeError('Failed to fetch'); };
+  p.stream().onerror();
+  await flush();
+  assert.equal(p.els.stopped.hidden, false);
+  assert.ok(!p.els.error.textContent, 'a stopped server is not reported twice');
+  answer = () => json({ error: 'missing or wrong token' }, 401);
+  p.stream().onerror();
+  await flush();
+  assert.equal(p.els.error.textContent, 'This link is out of date. Open the address printed by the dashboard command.');
+  assert.equal(p.els.stopped.hidden, true);
+});
+
+test('ui B-11 everything clickable is 44px high for a coarse pointer', () => {
+  const block = /@media \(pointer: coarse\) \{([\s\S]*?)\n\}/.exec(file('board.css'))[1].replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...block.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => [m[1].split(',').map((s) => s.trim()), m[2]]);
+  const has = (selector, declaration) => assert.ok(rules.some(([s, body]) => s.includes(selector) && declaration.test(body)), `${selector} ${declaration}`);
+  for (const s of ['button', 'select', 'summary', 'textarea', '.item', '.nav-tab', '.older-run', '.ov-list li', '.need a', '.ov-list a', '.overview a']) has(s, /(^|[^-])min-height:\s*44px/);
+  // A table row ignores min-height; height is its minimum.
+  for (const s of ['tr[data-agent]', 'tr.pick', '.overview tr']) has(s, /(^|[^-])height:\s*44px/);
+  // A link inside prose grows its hit area without moving the lines.
+  has('.md a', /padding-block:\s*14px/);
 });
 
 test('ui B-10 tokens and contrast', () => {
