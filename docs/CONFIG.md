@@ -30,28 +30,53 @@ repositories in `~/.factory/projects.json` (set `FACTORY_HOME` to use another di
 repository it runs in. `factoryctl dashboard --all [--port <n>]` serves every listed repository. The file
 holds absolute local paths, and one token reaches the runs of every listed repository.
 
-### The central page
+### The dashboard page
 
-`dashboard --all` serves the board only: `/` and `/board.html` are the board, and `index.html`, `app.js`,
-`markdown.js` and `styles.css` answer 404 there. The classic page is single-project only: it exists at
-`/index.html` under `factoryctl dashboard`, and the board there links to it with "Classic view".
+Open it with `/factory:dashboard` (Antigravity: `/factory-dashboard`), or run `factoryctl dashboard [--port <n>]` in the
+repository and open the URL it prints. It listens on localhost only and the URL carries a token; after a restart, use the
+new URL. The page is dark only.
 
-- A bar at the top lists All projects and one tab per registered repository, with its running and needs-you counts. The
-  chosen view is in the address: `#p=<id>` is one project, no hash or `#all` is All projects (also when only one
+The sidebar has three views for a project. The address names the view and the open run (`#v=agents&run=<id>`).
+
+- **Runs** (the start page): one card per run, in pipeline-stage columns. A card shows its state and active time, the
+  title, one line of detail (why it stopped, else the latest summary), then issue, slice and round (else the start date),
+  the gate, verifier and critic checks once one has a result, and the cost. `+` after a cost means at least that much,
+  `$–` an unknown cost, and `old` a cost whose refresh failed. Done cards leave out the detail line and the checks.
+- **Inbox**: what needs you (approvals, questions, stopped runs, pull requests to review), with the run beside the
+  list. A run waiting with nothing to approve says to answer the questions or resume in Claude Code.
+- **Agents**: one time lane per agent for up to 6 running runs, quiet runs first. While a run is running it asks the
+  server again every 30 seconds, and ages and bars move on each second.
+
+Clicking a card or row opens the run panel, with the tabs Agents, Documents, Gates, Cost and Log. Approve and Request
+changes are at its foot; Escape closes it when it lies over the page. Documents lists the run's markdown files. Log shows
+the run's events, its containers and the `.log` files in the run's `logs/` directory; other files there are not shown.
+
+There is no list view, command menu, keyboard shortcut set or new Costs page. "Costs" opens the estimate view described
+below.
+
+### One project or several
+
+`dashboard` and `dashboard --all` serve the same page files: `/` and `/board.html` are the board. The older
+classic page was removed, so `index.html`, `app.js` and `styles.css` answer 404. Documents render as markdown in
+both modes.
+
+- The sidebar lists All projects and one entry per registered repository, with its running and needs-you counts. The
+  chosen view and the open run are in the address: `#p=<id>` is one project, no hash or `#all` is All projects (also when only one
   repository is registered). A bookmark or a shared link keeps the view. An id that is not registered shows All projects
   with "Project not found".
 - A repository whose folder is gone stays in the list as unavailable and cannot be selected until you remove it.
-- At 640 px and below the tabs become a select with the same entries.
+- At 760 px and below the sidebar opens from a Menu button; at 640 px and below its project entries become a select.
 - All projects shows what needs you in every project, the running agents, and today's cost per project (the server's
   local day, an estimate). Approve and Request changes are in a project's own view, not here.
 - A decision made in a project's view is written to that project. It starts `dashboard.resume_command` only when that
   repository's config has `dashboard.allow_resume: true`, which is the default under `factoryctl dashboard` and not under `dashboard --all`.
-- In a project's view, the drawer shows documents as plain text when `markdown.js` is not served (central mode).
-- Click an agent in the drawer's Agents tab to see what it was asked, what it did (the last 200 tool uses), the files it
+- The board shows the newest 20 finished runs. "Show" beside "N older runs hidden" loads the rest.
+- The run panel's Log tab lists the running containers when you open "Containers".
+- Click an agent in the run panel's Agents tab, or its row in the Agents view, to see what it was asked, what it did (the last 200 tool uses), the files it
   touched and its final report. The text is read from the agent's Claude Code transcript only on that click, only from a
   path listed in the run's `cost/state.json`, and only under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`).
   Claude Code deletes old transcripts; the panel then says why it is empty and shows the Agent-call description instead.
-- The Economics button opens the cost estimate: the ledger table, the median of fully priced runs, the chosen run's cost by
+- "Costs" in the sidebar opens Economics, the cost estimate: the ledger table, the median of fully priced runs, the chosen run's cost by
   stage and model, time agents worked versus time spent waiting for approval (PR review time is not counted) and the cache
   hit rate. Under `dashboard --all` the All projects view loads every project's ledger with a Project column; an unavailable
   or failing project is listed and the others stay visible.

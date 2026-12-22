@@ -3,6 +3,7 @@
 // escaped, and a link is only `#p=<id>` (an id that passes the syntax) or an `https://` PR url.
 // There are no decision controls here: decisions are made in the project view.
 
+import { ASK, needsOf } from './icons.js';
 import { isProjectId } from './nav.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -21,7 +22,7 @@ export async function loadBoards(api, projects, baseOf) {
 }
 
 /** What a card needs, as a short line: the gate to approve, the PR to review, or the reason it stopped. */
-const needText = (c) => (c.needs.kind === 'gate' ? `approve ${c.needs.gate}` : c.needs.kind === 'pr' ? 'review PR' : c.needs.reason || c.state || c.needs.kind);
+const needText = (c, n) => (n.kind === 'gate' ? `approve ${n.gate}` : n.kind === 'pr' ? 'review PR' : n.kind === 'answer' ? ASK : n.reason || c.state || n.kind);
 
 /**
  * The view's model. `projects` is the server's project list, `boards` maps a project id to its board or `{error}`,
@@ -40,7 +41,8 @@ export function buildOverview(projects, boards, now) {
     if (p.available === false || !b || b.error) continue;
     for (const c of b.cards || []) {
       const base = { project: p.id, name: p.name, id: c.id, issue: c.issue, title: c.title };
-      if (c.needs) model.needs.push({ ...base, kind: c.needs.kind, text: needText(c), url: c.needs.url ?? null });
+      const n = needsOf(c);
+      if (n) model.needs.push({ ...base, kind: n.kind, text: needText(c, n), url: n.url ?? null });
       if (c.state === 'active') model.running.push({ ...base, live: c.live?.text || null, age: Date.parse(c.started) ? now - Date.parse(c.started) : null });
     }
   }
@@ -55,7 +57,7 @@ function needRow(n) {
   const url = https(n.url);
   const what = n.kind === 'pr'
     ? `<span class="what">review PR</span> ${url ? `<a href="${esc(url)}" target="_blank" rel="noreferrer">Open on GitHub</a>` : n.url ? `<code>${esc(n.url)}</code>` : ''}`
-    : `<span class="what${n.kind === 'gate' ? '' : ' bad'}">${esc(n.text)}</span>`;
+    : `<span class="what${n.kind === 'blocked' ? ' bad' : ''}">${esc(n.text)}</span>`;
   return `<li class="need">${link(n.project, n.name)} <b>${heading(n)}</b> ${what}</li>`;
 }
 

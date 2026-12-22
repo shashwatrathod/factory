@@ -17,9 +17,10 @@ export const modelFor = (stage, cfg) =>
 
 const roleOf = (name) => String(name || '').replace(/^.*:/, '').replace(/^factory-/, '');
 const label = (id) => (id === 'pr' ? 'PR review' : id.charAt(0).toUpperCase() + id.slice(1));
-const titleOf = (task) => {
-  const first = String(task ?? '').split('\n')[0].trim();
-  return first.length > 60 ? `${first.slice(0, 59)}…` : first;
+/** A task's first line, at most 60 characters. Counted by code point, so a surrogate pair is never split. */
+export const titleOf = (task) => {
+  const chars = Array.from(String(task ?? '').split('\n')[0].trim());
+  return chars.length > 60 ? `${chars.slice(0, 59).join('')}…` : chars.join('');
 };
 
 /**
@@ -128,7 +129,8 @@ export function buildAgents(events, { status, now, timeoutMin = 90, slice = 1, s
     const a = rows.get(e.agent_id);
     if (e.agent) a.agent = e.agent;
     a.last_seen = e.ts;
-    if (e.type === 'hook.SubagentStart') { a.started = e.ts; a.called = calls.shift() ?? null; }
+    // A start after a stop reopens the agent. A resume has no new call, so it keeps what it was called for.
+    if (e.type === 'hook.SubagentStart') Object.assign(a, { started: e.ts, ended: null, open_tool: false, tool: null, called: calls.shift() ?? a.called });
     else if (e.type === 'hook.SubagentStop') a.ended = e.ts;
     else if (/^hook\.(Pre|Post)ToolUse/.test(e.type)) {
       a.open_tool = e.type === 'hook.PreToolUse';
@@ -160,8 +162,12 @@ function liveOf(agents, events, { status, stage, now }) {
     const last = events.at(-1);
     return { text: on ? `${stage || 'run'} · last activity ${last ? minutesSince(last.ts, now) : 0} min ago` : null, running: 0, total: 0, stale: 0, mode: 'stage' };
   }
-  let scope = agents.filter((a) => a.stage === stage);
-  if (!scope.length) scope = agents.filter((a) => a.state === 'running' || a.state === 'stale');
+  // The current stage's agents, and any working or quiet one whatever its stage: a resumed agent keeps its first.
+  // When none of the current stage's is one of those, only the others count.
+  const busy = (a) => a.state === 'running' || a.state === 'stale';
+  const own = agents.filter((a) => a.stage === stage);
+  let scope = own;
+  if (agents.some(busy)) scope = agents.filter(own.some(busy) ? (a) => a.stage === stage || busy(a) : busy);
   const of = (state) => scope.filter((a) => a.state === state);
   const [running, stale] = [of('running'), of('stale')];
   const group = (role) => { const n = scope.filter((a) => a.role === role).length; return n > 1 ? `${n} ${role}s` : role; };

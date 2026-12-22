@@ -9683,8 +9683,8 @@ var modelFor = (stage, cfg) => stage.model || (stage.agent ? cfg?.models?.[stage
 var roleOf = (name) => String(name || "").replace(/^.*:/, "").replace(/^factory-/, "");
 var label = (id) => id === "pr" ? "PR review" : id.charAt(0).toUpperCase() + id.slice(1);
 var titleOf = (task) => {
-  const first = String(task ?? "").split("\n")[0].trim();
-  return first.length > 60 ? `${first.slice(0, 59)}\u2026` : first;
+  const chars = Array.from(String(task ?? "").split("\n")[0].trim());
+  return chars.length > 60 ? `${chars.slice(0, 59).join("")}\u2026` : chars.join("");
 };
 function buildColumns(cfg, runs = [], cards = []) {
   const cols = [];
@@ -9763,10 +9763,8 @@ function buildAgents(events2, { status, now: now2, timeoutMin = 90, slice: slice
     const a = rows.get(e.agent_id);
     if (e.agent) a.agent = e.agent;
     a.last_seen = e.ts;
-    if (e.type === "hook.SubagentStart") {
-      a.started = e.ts;
-      a.called = calls.shift() ?? null;
-    } else if (e.type === "hook.SubagentStop") a.ended = e.ts;
+    if (e.type === "hook.SubagentStart") Object.assign(a, { started: e.ts, ended: null, open_tool: false, tool: null, called: calls.shift() ?? a.called });
+    else if (e.type === "hook.SubagentStop") a.ended = e.ts;
     else if (/^hook\.(Pre|Post)ToolUse/.test(e.type)) {
       a.open_tool = e.type === "hook.PreToolUse";
       a.tool = `${e.data?.tool || ""} ${e.data?.command || e.data?.file || ""}`.trim();
@@ -9802,8 +9800,10 @@ function liveOf(agents, events2, { status, stage, now: now2 }) {
     const last = events2.at(-1);
     return { text: on ? `${stage || "run"} \xB7 last activity ${last ? minutesSince(last.ts, now2) : 0} min ago` : null, running: 0, total: 0, stale: 0, mode: "stage" };
   }
-  let scope = agents.filter((a) => a.stage === stage);
-  if (!scope.length) scope = agents.filter((a) => a.state === "running" || a.state === "stale");
+  const busy = (a) => a.state === "running" || a.state === "stale";
+  const own = agents.filter((a) => a.stage === stage);
+  let scope = own;
+  if (agents.some(busy)) scope = agents.filter(own.some(busy) ? (a) => a.stage === stage || busy(a) : busy);
   const of = (state) => scope.filter((a) => a.state === state);
   const [running, stale] = [of("running"), of("stale")];
   const group = (role) => {
@@ -10485,9 +10485,7 @@ function createServer(root, token = crypto5.randomBytes(18).toString("base64url"
   const list = opts.list || (central ? registry.list : () => [{ id: only, name: path16.basename(root), root }]);
   const assets = assetDir("dashboard");
   const clients = /* @__PURE__ */ new Map();
-  const classic = ["index.html", "app.js", "markdown.js", "styles.css"];
-  const modules = ["summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js"];
-  const files = central ? modules : [...classic, ...modules];
+  const files = ["markdown.js", "summary.js", "board-model.js", "economics-model.js", "board.html", "board.js", "drawer.js", "economics.js", "board.css", "nav.js", "projects.js", "shell.js", "icons.js", "agents.js"];
   const missing = { error: "not found" };
   const send = (res, code, body, type = "application/json") => {
     res.writeHead(code, {

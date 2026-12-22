@@ -86,36 +86,43 @@ test('board B-22 renderBoard content', () => {
   assert.equal((html.match(/round 2/g) || []).length, 1, 'round 2 shown once, only above 1');
   assert.ok(!html.includes('round 1'));
   assert.ok(html.includes('revision 1'));
-  for (const text of ['gate PASS', 'verifier REJECT', 'critic skipped', 'gate pending', 'verifier pending', 'critic pending']) assert.ok(html.includes(text), text);
+  for (const text of ['gate PASS', 'verifier REJECT', 'critic skipped']) assert.ok(html.includes(text), text);
+  const checks = (...chips) => renderBoard(board({ cards: [card({ chips })] }), { apiBase: '/api', token: 't' });
+  const gateOnly = checks(set(1, { result: 'PASS', raw: 'GREEN' }));
+  for (const text of ['verifier pending', 'critic pending']) assert.ok(gateOnly.includes(text), text);
+  assert.ok(checks(set(1, idle, { result: 'PASS', raw: 'ACCEPT' })).includes('gate pending'), 'gate pending');
+  assert.ok(!/(gate|verifier|critic) (pending|PASS|REJECT|skipped)/.test(checks(set(1))), 'no checks before the first result');
   assert.ok(!html.includes('gate REJECT'), 'only the current round chips are shown on the card');
   assert.ok(html.includes('3 proposers, 1 running'), 'live line');
   assert.ok(html.includes('Recommend a new board page') && html.includes('arch/ARCHITECTURE.md'), 'status line and its source');
   assert.ok(html.includes('$0.1234 · estimate'));
-  assert.match(html, /\$0\.1234 · estimate<\/span>\s*<span class="mark">partial</);
-  assert.match(html, /class="mark stale"[^>]*>may be out of date</);
+  assert.match(html, /title="\$0\.1234 · estimate[^"]*partial[^"]*">~\$0\.12\+<\/span>/);
+  assert.match(html, /class="mark stale"[^>]*title="may be out of date[^"]*"[^>]*>old</);
   assert.ok(html.includes('$2.0000 · estimate'));
   assert.equal((html.match(/partial/g) || []).length, 1, 'a full-coverage cost has no partial marker');
   assert.equal((html.match(/may be out of date/g) || []).length, 1);
   assert.match(html, /<article class="card blocked"[^>]*data-run="c"/);
-  assert.match(html, /<span class="chip rej">blocked<\/span>/);
+  assert.match(html, /Stopped: gate_misconfigured: test/);
+  assert.match(html, /aria-label="Stopped"/);
   assert.match(html, /<article class="card active"/);
   assert.ok(html.includes('1h 00m'), 'elapsed time from server_now');
 
   // Needs you strip: one entry per needs, with the controls on gates.
   assert.ok(html.includes('Needs you (4)'));
   assert.equal((html.match(/data-need="/g) || []).length, 4);
-  assert.equal((html.match(/data-act="approve"/g) || []).length, 2);
-  assert.equal((html.match(/data-act="reject"/g) || []).length, 2);
+  assert.ok(!html.includes('data-act="approve"') && !html.includes('data-act="reject"') && !html.includes('<textarea'));
+  const run = (id) => renderDrawer({ id, board: { card: b.cards.find((c) => c.id === id) } }, newUi());
+  assert.equal((run('b').match(/data-act="approve"/g) || []).length, 1);
+  assert.equal((run('b').match(/data-act="reject"/g) || []).length, 1);
   assert.ok(html.includes('gate_misconfigured: test'));
-  assert.match(html, /href="https:\/\/github\.com\/o\/r\/pull\/1"/);
+  assert.match(run('d'), /href="https:\/\/github\.com\/o\/r\/pull\/1"/);
 
   // Done and the header.
   assert.ok(html.includes('3 older runs hidden'));
   assert.ok(renderBoard(board({ hidden_done: 1 }), { apiBase: '/api', token: 't' }).includes('1 older run hidden'));
   assert.ok(html.includes('demo'));
   assert.ok(html.includes('review queue 1/3'));
-  assert.ok(html.includes('href="index.html?t=tok"') && html.includes('Classic view'));
-  assert.ok(!renderBoard(b, { apiBase: CENTRAL, token: 'tok' }).includes('Classic view'));
+  assert.ok(!html.includes('index.html') && !html.includes('Classic view'));
   assert.ok(!renderBoard(board({ review_queue_max: null }), { apiBase: '/api', token: 't' }).includes('review queue'));
 
   // An empty board shows a message; an error and unreadable runs show banners.
@@ -134,7 +141,7 @@ test('board B-22 an unknown cost is not shown as zero', () => {
   const one = (cost, cost_refresh = null) => renderBoard(board({ cards: [card({ cost, cost_refresh })] }), ctx);
   const unknown = one({ usd: null, coverage: 'partial', as_of: 'x', generated: NOW, estimate: true }, { state: 'failed', at: NOW, error: '<b>x</b>' });
   assert.ok(!unknown.includes('$0.0000'), 'null usd is not $0.0000');
-  assert.match(unknown, /cost unknown · estimate<\/span>\s*<span class="mark">partial</);
+  assert.match(unknown, /aria-label="cost unknown" title="cost unknown">\$–<\/span>/);
   assert.ok(unknown.includes('may be out of date'));
   assert.ok(!unknown.includes('<b>x</b>'));
   for (const usd of [undefined, 'n/a']) assert.ok(!one({ usd, coverage: 'full' }).includes('$0.0000'), String(usd));
@@ -180,7 +187,7 @@ test('board B-23 board escapes inserted text', () => {
   assert.ok(!/href="javascript/i.test(html));
   assert.ok(html.includes('javascript:alert(1)'), 'the url is shown as text');
   const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-  for (const h of hrefs) assert.ok(h.startsWith('https://') || h.startsWith('index.html?t='), h);
+  for (const h of hrefs) assert.ok(h.startsWith('https://'), h);
   assert.ok(!html.includes('target="_blank"'), 'no link was made for the hostile url');
 });
 
@@ -250,10 +257,11 @@ test('board B-25 draft survives re-render', () => {
 
   const b = board({ cards: [card({ id: 'r1', status: 'awaiting_human', state: 'waiting', needs: { kind: 'gate', gate: 'g', artifact: null } })] });
   const drafts = { 'r1/g': 'my <b>draft</b>', 'r2/g': 'other run', 'r1/h': 'other gate', 'app-one-1a2b3c/r1/g': 'central draft' };
-  const single = renderNeeds(b, { apiBase: '/api', drafts });
+  const panel = (apiBase) => renderDrawer({ id: 'r1', board: { card: b.cards[0] } }, newUi({ drafts, draftKey: (r, g) => draftKey(apiBase, r, g) }));
+  const single = panel('/api');
   assert.match(single, /<textarea[^>]*>my &lt;b&gt;draft&lt;\/b&gt;<\/textarea>/);
   for (const text of ['other run', 'other gate', 'central draft']) assert.ok(!single.includes(text), text);
-  const central = renderNeeds(b, { apiBase: CENTRAL, drafts });
+  const central = panel(CENTRAL);
   assert.match(central, /<textarea[^>]*>central draft<\/textarea>/);
   assert.ok(!central.includes('my &lt;b&gt;'));
   assert.ok(central.includes('data-key="app-one-1a2b3c/r1/g"'));
@@ -267,7 +275,7 @@ test('board B-25 draft survives re-render', () => {
   assert.ok(held.head.innerHTML.includes('demo'));
   const free = regions();
   paint(b, { apiBase: '/api', drafts }, free, 'BODY');
-  assert.ok(free.needs.innerHTML.includes('my &lt;b&gt;draft'));
+  assert.ok(free.needs.innerHTML.includes('data-need="r1"'));
   assert.equal(free.banner.innerHTML, '');
 });
 
@@ -508,10 +516,10 @@ test('board B-27 drawer tabs, live re-render, escaping', async () => {
   assert.ok(html.includes('#7') && html.includes('Fix it'));
 
   // Agents: role, state chip, status, duration, usd, model seen and the flag.
-  assert.ok(html.includes('implementer') && html.includes('proposer'));
-  assert.ok(html.includes('Edit lib/x.mjs') && html.includes('2m 05s') && html.includes('$0.5000'));
-  assert.ok(html.includes('no signal for 14 min'), 'stale chip');
-  const row = (id) => new RegExp(`<tr data-agent="${id}">[^]*?</tr>`).exec(html)[0];
+  assert.ok(html.includes('Implementer') && html.includes('Proposer 1'));
+  assert.ok(html.includes('Building') && html.includes('2m 05s') && html.includes('$0.5000') && !html.includes('Edit lib/x.mjs'));
+  assert.ok(html.includes('No signal for 14 min'), 'stale chip');
+  const row = (id) => new RegExp(`<li class="arow[^"]*" data-agent="${id}"[^>]*>[^]*?</li>`).exec(html)[0];
   assert.ok(!row('a1').includes('differs from configured'), 'the configured model is not flagged');
   assert.ok(row('a2').includes('differs from configured (opus)'), 'sonnet seen on an opus stage');
   assert.ok(row('a3').includes('claude-haiku-5-5') && row('a3').includes('differs from configured (sonnet)'));

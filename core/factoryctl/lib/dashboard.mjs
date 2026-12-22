@@ -181,9 +181,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   const assets = assetDir('dashboard');
   // Open event streams, each with its scope: `single`, `all` (the All-projects page) or one project id.
   const clients = new Map();
-  const classic = ['index.html', 'app.js', 'markdown.js', 'styles.css'];
-  const modules = ['summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'economics.js', 'board.css', 'nav.js', 'projects.js'];
-  const files = central ? modules : [...classic, ...modules];
+  const files = ['markdown.js', 'summary.js', 'board-model.js', 'economics-model.js', 'board.html', 'board.js', 'drawer.js', 'economics.js', 'board.css', 'nav.js', 'projects.js', 'shell.js', 'icons.js', 'agents.js'];
   const missing = { error: 'not found' };
 
   const send = (res, code, body, type = 'application/json') => {
@@ -303,7 +301,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       if (!parts) return send(res, 404, missing);
       if (central && parts[1] === 'events' && parts[0] === 'api' && parts.length === 2 && req.method === 'GET') return open(req, res, 'all');
       if (parts[0] !== 'api') {
-        // `/` is the board in both modes. The classic page is at /index.html in single-project mode only (central mode lists no classic file).
+        // `/` is the board. Both modes serve the same page files.
         const name = parts[0] || 'board.html';
         if (parts.length > 1 || !files.includes(name)) return send(res, 404, missing);
         return send(res, 200, fs.readFileSync(path.join(assets, name)), TYPES[path.extname(name)]);

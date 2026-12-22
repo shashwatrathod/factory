@@ -38,17 +38,21 @@ evidence, so what matters survives the machine.
 
 ## Dashboard
 
-`factoryctl dashboard` serves one repository: the board at `/`, the classic page at `/index.html`, the API at `/api/...`.
+`factoryctl dashboard` serves one repository: the board at `/`, the API at `/api/...`.
 `factoryctl dashboard --all` serves every repository in `~/.factory/projects.json`: the same board, each project's API under
-`/api/p/<id>/...`, `/api/projects` for the list and `/api/events` for the All projects stream; it serves no classic file. The
-page (`board.js`) loads `/api/projects`, draws the top bar (`nav.js`), and keeps one view mounted for the hash: a project
+`/api/p/<id>/...`, `/api/projects` for the list and `/api/events` for the All projects stream. Both serve the same page files. The
+page (`board.js`) loads `/api/projects`, draws the sidebar's project list (`nav.js`), and keeps one view mounted for the hash: a project
 board on `/api/p/<id>` or the All projects view (`projects.js`). Switching stops the old view's stream, timers and drawer first.
 Data stays in each project; the server only reads the registry and each project's own run files.
 
-### Board, drawer and Economics
+### Views, run panel and Economics
 
-The board (`board.js`, `board-model.js`) draws one card per run in pipeline-stage columns. A card opens a drawer (Agents,
-Documents, Gates, Cost, Log, `drawer.js`); the Economics button in the header opens the estimate view (`economics.js`). Every
+Runs, the start page (`board.js`, `board-model.js`), draws one card per run in pipeline-stage columns. A card opens the run panel (Agents,
+Documents, Gates, Cost, Log, `drawer.js`), with the decision bar at its foot. The Inbox (`#v=inbox`) lists the cards that
+need you with that panel beside the list, or over it on a narrow screen. Agents (`#v=agents`, `agents.js`) shows one
+time lane per agent of up to 6 running runs, asking `runs/:id` for each after every board (while a run is running it
+also asks every 30 s, and ages and bars move on each second); the panel's Agents tab draws
+the same lanes, and an open agent is fetched again when its row changes. "Costs" in the sidebar (`shell.js`; glyphs in `icons.js`) opens the estimate view (`economics.js`). Every
 request is built from an `apiBase` (`/api`, or `/api/p/<id>` in central mode). All cost figures are estimates from API list
 prices and are labelled that way; an unknown cost is shown as unknown or "n/a", never as $0.0000.
 
