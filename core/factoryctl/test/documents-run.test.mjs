@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { endStage, loadRun, newRun, nextAction, readGate, requestGate, startStage } from '../lib/run.mjs';
+import { decideGate, endStage, loadRun,newRun, nextAction, readGate, requestGate, startStage } from '../lib/run.mjs';
 import { buildBoard } from '../lib/board.mjs';
 import { addRun, runPath, setup } from './cost-fixtures.mjs';
 import { api, boot, put, repo, run } from './documents-fixtures.mjs';
@@ -35,6 +35,8 @@ test('B-19 gate artifact per format', (t) => {
     assert.equal(loadRun(root, r.id).stages.find((s) => s.id === 'architect').status, 'running', format);
     assert.equal(readGate(root, r.id, 'architect'), null, format);
     put(runPath(root, r.id), { [want]: 'x' });
+    // In `html` format a left-over Markdown design is refused, so it goes first.
+    if (format === 'html') fs.rmSync(runPath(root, r.id, other));
     end(root, r, 'architect');
     assert.equal(readGate(root, r.id, 'architect').artifact, want, format);
     assert.equal(requestGate(root, loadRun(root, r.id), 'architect').artifact, want, format);
@@ -123,6 +125,76 @@ test('B-23 status line from HTML', (t) => {
   assert.deepEqual(line({ 'arch/ARCHITECTURE.html': `<!doctype html>\n${page}` }), { text: 'From the page.', from: 'arch/ARCHITECTURE.html' });
   assert.deepEqual(line({ 'arch/ARCHITECTURE.html': page, 'arch/ARCHITECTURE.md': '## Summary\n- From the Markdown.\n' }), { text: 'From the Markdown.', from: 'arch/ARCHITECTURE.md' });
   assert.equal(line({ 'arch/ARCHITECTURE.html': '<h1>x</h1>\n<!--\n## Summary\n- late\n-->' }), null);
+});
+
+const LEFT_OVER = /arch\/ARCHITECTURE\.md also exists, but documents\.format is html.*into arch\/ARCHITECTURE\.html, then delete arch\/ARCHITECTURE\.md/;
+const setFormat = (root, format) => put(root, { '.factory/factory.yaml': `tier: greenfield\ndocuments: { format: "${format}" }\n` });
+const BOTH = { 'arch/ARCHITECTURE.md': '## Summary\n- Old.\n', 'arch/ARCHITECTURE.html': '<!--\n## Summary\n- New.\n-->\n' };
+const line = (root, id) => buildBoard(root, { now: new Date() }).cards.find((c) => c.id === id).status_line;
+
+test('B-19 a left-over Markdown design is refused in html format, also after a format change mid-run', (t) => {
+  const root = rootFor(t, 'markdown+html');
+  const r = underWay(root, 'architect', BOTH);
+  setFormat(root, 'html');
+  assert.throws(() => end(root, r, 'architect'), (e) => e.exitCode === 2 && e.message.startsWith('cannot mark architect ok: ') && LEFT_OVER.test(e.message));
+  assert.throws(() => requestGate(root, loadRun(root, r.id), 'architect'), LEFT_OVER);
+  assert.throws(() => requestGate(root, loadRun(root, r.id), 'architect', 'arch/ARCHITECTURE.md'), LEFT_OVER);
+  assert.equal(readGate(root, r.id, 'architect'), null);
+  assert.equal(loadRun(root, r.id).stages.find((s) => s.id === 'architect').status, 'running');
+  fs.rmSync(runPath(root, r.id, 'arch/ARCHITECTURE.md'));
+  end(root, r, 'architect');
+  assert.equal(readGate(root, r.id, 'architect').artifact, 'arch/ARCHITECTURE.html');
+});
+
+test('B-21 the approved design is named to later stages, whatever the format says now', (t) => {
+  for (const [before, after, want] of [['markdown', 'html', 'arch/ARCHITECTURE.md'], ['markdown+html', 'html', 'arch/ARCHITECTURE.md'], ['html', 'markdown', 'arch/ARCHITECTURE.html']]) {
+    const root = rootFor(t, before);
+    const r = underWay(root, 'architect', { [ARCH[before]]: 'x' });
+    end(root, r, 'architect');
+    decideGate(root, r.id, 'architect', 'approve');
+    setFormat(root, after);
+    put(runPath(root, r.id), BOTH);
+    const later = loadRun(root, r.id);
+    for (const s of later.stages) { if (s.id === 'architect') break; s.status = 'ok'; }
+    const action = nextAction(root, later);
+    assert.equal(action.stage, 'spec');
+    assert.equal(action.documents.design, want, `${before} then ${after}`);
+  }
+});
+
+test('B-23 an old Markdown is not summarised in html format', (t) => {
+  const { root } = setup(t);
+  addRun(root, { id: 'left' });
+  put(runPath(root, 'left'), { 'arch/decision.md': '## Summary\n- earlier\n', 'arch/ARCHITECTURE.md': BOTH['arch/ARCHITECTURE.md'] });
+  assert.equal(line(root, 'left').from, 'arch/ARCHITECTURE.md');
+  setFormat(root, 'html');
+  assert.equal(line(root, 'left').from, 'arch/decision.md');
+  put(runPath(root, 'left'), BOTH);
+  assert.deepEqual(line(root, 'left'), { text: 'New.', from: 'arch/ARCHITECTURE.html' });
+  // Approved as Markdown before the change: it is the design, not a left-over.
+  put(runPath(root, 'left'), { 'gates/approval-architect.json': JSON.stringify({ name: 'architect', status: 'approved', artifact: 'arch/ARCHITECTURE.md' }) });
+  assert.equal(line(root, 'left').from, 'arch/ARCHITECTURE.md');
+});
+
+test('B-22 the HTML is the design in html format', () => {
+  for (const [target, prefix] of [['claude', ''], ['antigravity', 'factory-']]) {
+    for (const file of [['skills', `${prefix}architect`, 'SKILL.md'], ['skills', `${prefix}spec`, 'SKILL.md'], ['agents', 'factory-specifier.md'], ['agents', 'factory-architect.md'], ['agents', 'factory-implementer.md']]) {
+      const text = fs.readFileSync(path.join(DIST, target, ...file), 'utf8');
+      assert.match(text, /`arch\/ARCHITECTURE\.html` is the design, even if an `arch\/ARCHITECTURE\.md` exists/, file.join('/'));
+      assert.match(text, /`documents\.design`/, file.join('/'));
+      assert.ok(!text.includes('`arch/ARCHITECTURE.md` when present') && !text.includes('when\n  there is no Markdown'), file.join('/'));
+      if (file.at(-1) === 'factory-architect.md') assert.ok(!text.includes('Write `arch/ARCHITECTURE.md`') && !text.includes('feedback to `ARCHITECTURE.md`'));
+    }
+  }
+});
+
+test('B-12 the repository walk skips node_modules', async (t) => {
+  const { root } = repo(t, 'documents: { locations: [docs] }\n');
+  run(root, 'run-a');
+  put(root, { 'docs/a.md': 'a', 'docs/node_modules/pkg/readme.md': 'b', 'docs/sub/node_modules/x.html': 'c' });
+  const port = await boot(t, root);
+  const { repository } = (await api(port, '/api/runs/run-a')).body;
+  assert.deepEqual([repository.files, repository.pages], [['docs/a.md'], {}]);
 });
 
 test('B-30 run detail reports the format', async (t) => {

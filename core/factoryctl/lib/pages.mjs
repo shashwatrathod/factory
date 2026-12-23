@@ -20,6 +20,7 @@ const HEADERS = {
   'cache-control': 'no-store',
 };
 const LIMIT = 200;
+const WALK_LIMIT = 5000; // files and folders looked at while listing documents
 
 /** One-way from the token, so a page that reads its own address learns nothing about the token. */
 export const pageKey = (token, project, run) => crypto.createHmac('sha256', token).update(`page\0${project}\0${run}`).digest('base64url');
@@ -102,11 +103,17 @@ function resolveIn(root, dirs, parts, types = TYPES) {
 
 // ---- run detail ----------------------------------------------------------------------------------
 
-/** Files below `dir` as paths from it, hidden ones skipped. Linked folders are not entered. */
-function walk(dir, under = []) {
+/**
+ * Files below `dir` as paths from it; hidden ones and `node_modules` skipped. Linked folders are not entered.
+ * `budget.left` bounds the entries looked at, and is below zero when some were not.
+ */
+function walk(dir, under = [], budget = { left: WALK_LIMIT }) {
   let entries = [];
   try { entries = fs.readdirSync(path.join(dir, ...under), { withFileTypes: true }); } catch { return []; }
-  return entries.filter((e) => !e.name.startsWith('.')).flatMap((e) => (e.isDirectory() ? walk(dir, [...under, e.name]) : [[...under, e.name]]));
+  return entries.filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules').flatMap((e) => {
+    if (--budget.left < 0) return [];
+    return e.isDirectory() ? walk(dir, [...under, e.name], budget) : [[...under, e.name]];
+  });
 }
 
 /** A page's address, or null without a prefix or when the file is gone again. */
@@ -121,8 +128,9 @@ function repository(root, run, prefix) {
   const base = baseOf(root, run);
   const dirs = folders(root, base, settings(root).locations);
   const docs = new Map(); // path without extension -> { md, html }
+  const budget = { left: WALK_LIMIT };
   for (const d of dirs) {
-    for (const rest of walk(path.join(root, ...d.parts))) {
+    for (const rest of walk(path.join(root, ...d.parts), [], budget)) {
       const parts = [...d.parts, ...rest];
       const kind = /\.(md|html)$/.exec(parts.at(-1))?.[1];
       const real = kind && resolveIn(root, dirs, parts, { md: true, html: true });
@@ -140,7 +148,7 @@ function repository(root, run, prefix) {
   return {
     files: shown.flatMap((d) => (d.md ? [d.md.name] : [])).sort(),
     pages: listed(pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)])),
-    truncated: docs.size > LIMIT,
+    truncated: docs.size > LIMIT || budget.left < 0,
   };
 }
 

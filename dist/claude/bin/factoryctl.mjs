@@ -7906,13 +7906,21 @@ var OUTPUTS = {
   "markdown+html": { architect: ["arch/ARCHITECTURE.md", "arch/ADR.md", "arch/ARCHITECTURE.html", "arch/ADR.html"], spec: ["spec/SPEC.md", "spec/SPEC.html"] },
   html: { architect: ["arch/ARCHITECTURE.html", "arch/ADR.md", "arch/ADR.html"], spec: ["spec/SPEC.md", "spec/SPEC.html"] }
 };
-function documentsOf(cfg, id) {
+function leftOver(root, run, cfg) {
+  if (cfg.documents.format !== "html" || !fs6.existsSync(path6.join(runDir(root, run.id), ARTIFACTS.architect))) return null;
+  return `${ARTIFACTS.architect} also exists, but documents.format is html: carry anything still current into arch/ARCHITECTURE.html, then delete ${ARTIFACTS.architect}`;
+}
+function documentsOf(root, run, cfg, id) {
   const { format, locations } = cfg.documents;
-  if (format === "markdown" && !locations.length) return {};
+  const gate = id === "architect" ? null : readGate(root, run.id, "architect");
+  const design = gate?.status === "approved" ? gate.artifact : null;
+  if (format === "markdown" && !locations.length && !design?.endsWith(".html")) return {};
   const outputs = OUTPUTS[format][id];
-  return { documents: { format, locations, ...outputs && { outputs } } };
+  return { documents: { format, locations, ...outputs && { outputs }, ...design && { design } } };
 }
 function requestGate(root, run, name, artifact = artifactOf(name === "architect" ? loadConfig(root) : null, name)) {
+  const refused = name === "architect" && leftOver(root, run, loadConfig(root));
+  if (refused) throw new FactoryError(refused);
   const gate = { name, status: "pending", artifact, requested: now(), decided: null, by: null, comment: null };
   writeJson(gateFile(root, run.id, name), gate);
   addEvent(root, run.id, "gate.requested", { gate: name, artifact });
@@ -8025,6 +8033,8 @@ function unmet(root, run, stage, cfg) {
   const arch = artifactOf(cfg, "architect");
   if (stage.id === "architect" && run.arch_needed && !fs6.existsSync(path6.join(runDir(root, run.id), arch)))
     return `arch_needed is true but ${arch} does not exist`;
+  const refused = stage.id === "architect" && run.arch_needed && leftOver(root, run, cfg);
+  if (refused) return refused;
   if (stage.id === "spec" && !fs6.existsSync(path6.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
   const tree = fingerprint(root, run);
   const stale = (evidence) => (evidence?.tree ?? null) !== tree;
@@ -8150,7 +8160,7 @@ function nextAction(root, run) {
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
       ...policyFiles(root),
-      ...documentsOf(cfg, stage.id),
+      ...documentsOf(root, run, cfg, stage.id),
       unattended: run.unattended
     };
   }
@@ -10484,8 +10494,18 @@ function readFacts(root, id) {
   return { run, events: lines2(path17.join(dir, "events.jsonl")), approvals, gates: gates2 };
 }
 var openingComment = (html) => /^\s*(?:<!doctype[^>]*>\s*)?<!--([\s\S]*?)-->/i.exec(html.slice(0, 16384))?.[1].trim() ?? "";
-function statusLine(dir) {
-  const from = LATEST.findLast((rel) => fs17.existsSync(path17.join(dir, rel)));
+function leftOver2(dir, format) {
+  if (format !== "html") return false;
+  try {
+    const gate = JSON.parse(fs17.readFileSync(path17.join(dir, "gates", "approval-architect.json"), "utf8"));
+    return gate.artifact !== "arch/ARCHITECTURE.md" || gate.status === "rejected";
+  } catch {
+    return true;
+  }
+}
+function statusLine(dir, format) {
+  const old = leftOver2(dir, format) ? "arch/ARCHITECTURE.md" : null;
+  const from = LATEST.findLast((rel) => rel !== old && fs17.existsSync(path17.join(dir, rel)));
   if (!from) return null;
   try {
     const text2 = fs17.readFileSync(path17.join(dir, from), "utf8");
@@ -10527,12 +10547,13 @@ function stamp(root, id, columns) {
 }
 function cardOf(root, id, cfg, columns, now2) {
   const key = `${root}\0${id}`;
-  const sig = stamp(root, id, columns);
+  const format = cfg?.documents.format;
+  const sig = `${stamp(root, id, columns)}|${format}`;
   const hit = cache.get(key);
   if (hit?.sig === sig) return hit;
   const f = readFacts(root, id);
   if (!f) return null;
-  const card = buildCard({ ...f, columns, cost: cardCost(root, id), status_line: statusLine(runDir(root, id)), timeoutMin: cfg?.limits.run_timeout_min }, now2);
+  const card = buildCard({ ...f, columns, cost: cardCost(root, id), status_line: statusLine(runDir(root, id), format), timeoutMin: cfg?.limits.run_timeout_min }, now2);
   if (!SETTLED2.includes(f.run.status)) return { run: f.run, card };
   if (cache.size > 1e3) cache.clear();
   cache.set(key, { sig, run: f.run, card });
@@ -10577,7 +10598,7 @@ function boardOf(root, id, now2 = /* @__PURE__ */ new Date(), refreshOf = () => 
   const { cfg } = loadCfg(root);
   const f = readFacts(root, id);
   if (!f) throw new Error(`run not found: ${id}`);
-  const { card, rounds, agents } = cardParts({ ...f, columns: buildColumns(cfg), cost: cardCost(root, id), status_line: statusLine(runDir(root, id)), timeoutMin: cfg?.limits.run_timeout_min }, now2);
+  const { card, rounds, agents } = cardParts({ ...f, columns: buildColumns(cfg), cost: cardCost(root, id), status_line: statusLine(runDir(root, id), cfg?.documents.format), timeoutMin: cfg?.limits.run_timeout_min }, now2);
   let records = [];
   try {
     records = readRecords(root, id);
@@ -10796,6 +10817,7 @@ var HEADERS = {
   "cache-control": "no-store"
 };
 var LIMIT = 200;
+var WALK_LIMIT = 5e3;
 var pageKey = (token, project, run) => crypto5.createHmac("sha256", token).update(`page\0${project}\0${run}`).digest("base64url");
 var realOf = (p) => {
   try {
@@ -10861,14 +10883,17 @@ function resolveIn(root, dirs, parts, types = TYPES) {
   const kept = [".factory", ".git"].map((name) => realOf(path18.join(root, name))).filter(Boolean);
   return inside.some((d) => !d.repo || d.parts[0] === ".factory" || !kept.some((k) => within(k, real3))) ? real3 : null;
 }
-function walk(dir, under = []) {
+function walk(dir, under = [], budget = { left: WALK_LIMIT }) {
   let entries = [];
   try {
     entries = fs18.readdirSync(path18.join(dir, ...under), { withFileTypes: true });
   } catch {
     return [];
   }
-  return entries.filter((e) => !e.name.startsWith(".")).flatMap((e) => e.isDirectory() ? walk(dir, [...under, e.name]) : [[...under, e.name]]);
+  return entries.filter((e) => !e.name.startsWith(".") && e.name !== "node_modules").flatMap((e) => {
+    if (--budget.left < 0) return [];
+    return e.isDirectory() ? walk(dir, [...under, e.name], budget) : [[...under, e.name]];
+  });
 }
 var urlOf = (prefix, real3, parts) => {
   const s = prefix && statOf(real3);
@@ -10879,8 +10904,9 @@ function repository(root, run, prefix) {
   const base = baseOf(root, run);
   const dirs = folders(root, base, settings(root).locations);
   const docs = /* @__PURE__ */ new Map();
+  const budget = { left: WALK_LIMIT };
   for (const d of dirs) {
-    for (const rest of walk(path18.join(root, ...d.parts))) {
+    for (const rest of walk(path18.join(root, ...d.parts), [], budget)) {
       const parts = [...d.parts, ...rest];
       const kind = /\.(md|html)$/.exec(parts.at(-1))?.[1];
       const real3 = kind && resolveIn(root, dirs, parts, { md: true, html: true });
@@ -10897,7 +10923,7 @@ function repository(root, run, prefix) {
   return {
     files: shown.flatMap((d) => d.md ? [d.md.name] : []).sort(),
     pages: listed(pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)])),
-    truncated: docs.size > LIMIT
+    truncated: docs.size > LIMIT || budget.left < 0
   };
 }
 function repositoryDoc(root, run, name) {

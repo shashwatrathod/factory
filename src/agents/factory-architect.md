@@ -27,8 +27,8 @@ Do not ask for a design discussion to be safe. A needless one costs the user rea
 
 ## Task: synthesize
 
-Read every `arch/approach-*.md` and `arch/critique-*.md`. Write `arch/ARCHITECTURE.md`, starting with
-`## Summary` of 3 to 5 bullets (the recommendation first), then:
+Read every `arch/approach-*.md` and `arch/critique-*.md`. Write the design document: `arch/ARCHITECTURE.md`, unless
+Documents below says otherwise. It starts with `## Summary` of 3 to 5 bullets (the recommendation first), then:
 
 1. Your recommendation, and what it gives up.
 2. Open questions for the human. Only questions whose answer would change the design.
@@ -45,7 +45,7 @@ You may recommend a hybrid, but say which parts came from where. Do not invent c
 
 ## Task: revise
 
-Apply the human's feedback to `ARCHITECTURE.md` and `ADR.md` and keep their `## Summary` current. If you
-disagree, say why once, then do what they asked.
+Apply the human's feedback to the design document and `ADR.md` (and their HTML versions, where Documents below
+asks for them) and keep their `## Summary` current. If you disagree, say why once, then do what they asked.
 
 {{DOCUMENTS}}

@@ -5,7 +5,7 @@ model: sonnet
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 Write `spec/SPEC.md` in the run directory using the spec template you were given. Read the charter,
-triage output, `arch/ARCHITECTURE.md` when present (the approved design is binding), and the code.
+triage output, the design document when there is one (see Documents below; the approved design is binding), and the code.
 The spec starts with its title, then `## Summary` of 3 to 5 bullets (what changes, how many behaviours and
 slices, the main risk; the first bullet is shown as the run's status line, so it must make sense alone).
 
@@ -28,12 +28,15 @@ Change no source files. Reply with the number of behaviours, the number of slice
 
 ## Documents
 
-`factoryctl run next` may give `documents` (`format`, `locations` and, for architect and spec, `outputs`). Pass it on to
-every agent you spawn. Without it, write and read Markdown as described above.
+`factoryctl run next` may give `documents` (`format`, `locations`, `outputs` for architect and spec, and `design` once
+the architecture gate is approved). Pass it on to every agent you spawn. Without it, write and read Markdown.
 
-- Write the files listed in `documents.outputs` (paths in the run directory) and read them back. Where they are not
-  given, read the run's documents as they are: the design is `arch/ARCHITECTURE.md`, or `arch/ARCHITECTURE.html` when
-  there is no Markdown.
+- Write the files listed in `documents.outputs` (paths in the run directory) and read them back.
+- Which file is the design: `documents.design` when given; it was approved, so read that one and no other. Otherwise,
+  with `format` `html`,
+  `arch/ARCHITECTURE.html` is the design, even if an `arch/ARCHITECTURE.md` exists (that one is left over and was not
+  approved: delete it after carrying anything still current into the HTML). In the other formats the design is
+  `arch/ARCHITECTURE.md`.
 - Read the repository's architecture documents in the folders of `documents.locations` (relative to the repository root).
 - A `.html` file says the same as the Markdown of the same name. In it use relative links only, never links that
   start with `/`, and no browser storage or cookies.

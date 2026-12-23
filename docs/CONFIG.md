@@ -103,7 +103,9 @@ it in a frame, with a switch to Markdown and "Open in new tab".
 
 `documents.format` says what agents write. With `markdown+html` they write both and you approve the Markdown; missing
 HTML blocks nothing. With `html` the architecture document is `arch/ARCHITECTURE.html` alone, which the architect stage
-requires and its gate names; it opens with an HTML comment holding the `## Summary` bullets. The spec and the decision
+requires and its gate names; it opens with an HTML comment holding the `## Summary` bullets. A left-over
+`arch/ARCHITECTURE.md` keeps that gate from opening until it is deleted. A design already approved stays the design if
+you change the format during a run. The spec and the decision
 record keep their Markdown in every format. When a page is older than its Markdown, the Markdown is shown first.
 An older plugin cannot finish a run that has only HTML: set `format: markdown` before rolling back.
 

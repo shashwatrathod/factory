@@ -55,9 +55,21 @@ function readFacts(root, id) {
 /** The text of the comment an HTML document opens with (a doctype may stand before it), else ''. */
 const openingComment = (html) => /^\s*(?:<!doctype[^>]*>\s*)?<!--([\s\S]*?)-->/i.exec(html.slice(0, 16384))?.[1].trim() ?? '';
 
+/** In `html` format a Markdown design is a left-over, unless the architect gate asks or asked about it. */
+function leftOver(dir, format) {
+  if (format !== 'html') return false;
+  try {
+    const gate = JSON.parse(fs.readFileSync(path.join(dir, 'gates', 'approval-architect.json'), 'utf8'));
+    return gate.artifact !== 'arch/ARCHITECTURE.md' || gate.status === 'rejected';
+  } catch {
+    return true;
+  }
+}
+
 /** The first bullet of the Summary of the latest artifact, and where it came from. No fallback to an earlier file. */
-function statusLine(dir) {
-  const from = LATEST.findLast((rel) => fs.existsSync(path.join(dir, rel)));
+function statusLine(dir, format) {
+  const old = leftOver(dir, format) ? 'arch/ARCHITECTURE.md' : null;
+  const from = LATEST.findLast((rel) => rel !== old && fs.existsSync(path.join(dir, rel)));
   if (!from) return null;
   try {
     const text = fs.readFileSync(path.join(dir, from), 'utf8');
@@ -97,12 +109,13 @@ function stamp(root, id, columns) {
 
 function cardOf(root, id, cfg, columns, now) {
   const key = `${root}\0${id}`;
-  const sig = stamp(root, id, columns);
+  const format = cfg?.documents.format;
+  const sig = `${stamp(root, id, columns)}|${format}`;
   const hit = cache.get(key);
   if (hit?.sig === sig) return hit;
   const f = readFacts(root, id);
   if (!f) return null;
-  const card = buildCard({ ...f, columns, cost: cardCost(root, id), status_line: statusLine(runDir(root, id)), timeoutMin: cfg?.limits.run_timeout_min }, now);
+  const card = buildCard({ ...f, columns, cost: cardCost(root, id), status_line: statusLine(runDir(root, id), format), timeoutMin: cfg?.limits.run_timeout_min }, now);
   if (!SETTLED.includes(f.run.status)) return { run: f.run, card };
   if (cache.size > 1000) cache.clear();
   cache.set(key, { sig, run: f.run, card });
@@ -143,7 +156,7 @@ export function boardOf(root, id, now = new Date(), refreshOf = () => null) {
   const { cfg } = loadCfg(root);
   const f = readFacts(root, id);
   if (!f) throw new Error(`run not found: ${id}`);
-  const { card, rounds, agents } = cardParts({ ...f, columns: buildColumns(cfg), cost: cardCost(root, id), status_line: statusLine(runDir(root, id)), timeoutMin: cfg?.limits.run_timeout_min }, now);
+  const { card, rounds, agents } = cardParts({ ...f, columns: buildColumns(cfg), cost: cardCost(root, id), status_line: statusLine(runDir(root, id), cfg?.documents.format), timeoutMin: cfg?.limits.run_timeout_min }, now);
   let records = [];
   try { records = readRecords(root, id); } catch { /* a corrupt records file leaves the per-agent cost empty */ }
   const rows = agents.map((a) => {
