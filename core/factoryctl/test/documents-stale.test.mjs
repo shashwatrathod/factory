@@ -135,6 +135,16 @@ test('B-24 the Inbox sends the new version only beside the warning', async (t) =
   await flush();
 });
 
+test('B-17 the first HTML appearing does not replace the Markdown being read', async () => {
+  const without = { ...detail(), pages: {} };
+  const m = mounted();
+  await m.show(without);
+  await m.show(detail({ version: 'v2' }));
+  assert.ok(!m.framed() && m.html().includes('first text'), m.html());
+  await m.leaveAndReturn();
+  assert.ok(m.framed(), 'coming back decides again');
+});
+
 test('B-24 the HTML becomes current later', async () => {
   const current = { version: 'v3', page: 2 };
   for (const [name, again] of [['tab return', (m) => m.leaveAndReturn()], ['new gate', (m) => m.show(detail({ ...current, gate: 't2' }))]]) {

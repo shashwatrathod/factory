@@ -91,7 +91,8 @@ function chooseViews(d, sel, ui) {
   for (const f of sel.files) {
     // A page that was on screen alone stays on screen once its Markdown appears.
     const alone = ui.files?.includes(htmlOf(f)) && f.endsWith('.md');
-    if (pageOf(d, f) && !ui.auto[f]) ui.auto[f] = !alone && d.outdated?.includes(f) ? 'md' : 'html';
+    // Without a page the Markdown is what is read, so a first page arriving live does not take its place.
+    ui.auto[f] ||= !pageOf(d, f) || (!alone && d.outdated?.includes(f)) ? 'md' : 'html';
   }
 }
 

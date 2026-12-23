@@ -10883,14 +10883,18 @@ function resolveIn(root, dirs, parts, types = TYPES) {
   const kept = [".factory", ".git"].map((name) => realOf(path18.join(root, name))).filter(Boolean);
   return inside.some((d) => !d.repo || d.parts[0] === ".factory" || !kept.some((k) => within(k, real3))) ? real3 : null;
 }
-function walk(dir, under = [], budget = { left: WALK_LIMIT }) {
+function walk(dir, under = [], budget = { left: WALK_LIMIT, seen: /* @__PURE__ */ new Set() }) {
   let entries = [];
   try {
-    entries = fs18.readdirSync(path18.join(dir, ...under), { withFileTypes: true });
+    const here = path18.join(dir, ...under);
+    const { dev, ino } = fs18.statSync(here);
+    if (budget.seen.has(`${dev}:${ino}`)) return [];
+    budget.seen.add(`${dev}:${ino}`);
+    entries = fs18.readdirSync(here, { withFileTypes: true });
   } catch {
     return [];
   }
-  return entries.filter((e) => !e.name.startsWith(".") && e.name !== "node_modules").flatMap((e) => {
+  return entries.filter((e) => !e.name.startsWith(".")).flatMap((e) => {
     if (--budget.left < 0) return [];
     return e.isDirectory() ? walk(dir, [...under, e.name], budget) : [[...under, e.name]];
   });
@@ -10904,7 +10908,7 @@ function repository(root, run, prefix) {
   const base = baseOf(root, run);
   const dirs = folders(root, base, settings(root).locations);
   const docs = /* @__PURE__ */ new Map();
-  const budget = { left: WALK_LIMIT };
+  const budget = { left: WALK_LIMIT, seen: /* @__PURE__ */ new Set() };
   for (const d of dirs) {
     for (const rest of walk(path18.join(root, ...d.parts), [], budget)) {
       const parts = [...d.parts, ...rest];

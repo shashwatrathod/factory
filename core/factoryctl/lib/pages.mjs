@@ -104,13 +104,19 @@ function resolveIn(root, dirs, parts, types = TYPES) {
 // ---- run detail ----------------------------------------------------------------------------------
 
 /**
- * Files below `dir` as paths from it; hidden ones and `node_modules` skipped. Linked folders are not entered.
- * `budget.left` bounds the entries looked at, and is below zero when some were not.
+ * Files below `dir` as paths from it, hidden ones skipped. Linked folders are not entered. `budget.left` bounds the
+ * entries looked at, and is below zero when some were not; a folder in `budget.seen` is not walked again.
  */
-function walk(dir, under = [], budget = { left: WALK_LIMIT }) {
+function walk(dir, under = [], budget = { left: WALK_LIMIT, seen: new Set() }) {
   let entries = [];
-  try { entries = fs.readdirSync(path.join(dir, ...under), { withFileTypes: true }); } catch { return []; }
-  return entries.filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules').flatMap((e) => {
+  try {
+    const here = path.join(dir, ...under);
+    const { dev, ino } = fs.statSync(here);
+    if (budget.seen.has(`${dev}:${ino}`)) return [];
+    budget.seen.add(`${dev}:${ino}`);
+    entries = fs.readdirSync(here, { withFileTypes: true });
+  } catch { return []; }
+  return entries.filter((e) => !e.name.startsWith('.')).flatMap((e) => {
     if (--budget.left < 0) return [];
     return e.isDirectory() ? walk(dir, [...under, e.name], budget) : [[...under, e.name]];
   });
@@ -128,7 +134,7 @@ function repository(root, run, prefix) {
   const base = baseOf(root, run);
   const dirs = folders(root, base, settings(root).locations);
   const docs = new Map(); // path without extension -> { md, html }
-  const budget = { left: WALK_LIMIT };
+  const budget = { left: WALK_LIMIT, seen: new Set() };
   for (const d of dirs) {
     for (const rest of walk(path.join(root, ...d.parts), [], budget)) {
       const parts = [...d.parts, ...rest];

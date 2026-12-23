@@ -188,13 +188,24 @@ test('B-22 the HTML is the design in html format', () => {
   }
 });
 
-test('B-12 the repository walk skips node_modules', async (t) => {
+test('B-12 duplicate and nested locations are walked once', async (t) => {
+  const bulk = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`docs/sub/f${i}.txt`, '']));
+  for (const locations of ['[docs, docs, more]', '[docs/sub, docs, docs/sub, more]', '[docs, docs/sub, more]']) {
+    const { root } = repo(t, `documents: { locations: ${locations} }\n`);
+    run(root, 'run-a');
+    put(root, { ...bulk, 'docs/a.md': 'a', 'docs/sub/b.md': 'b', 'more/z.md': 'z' });
+    const port = await boot(t, root);
+    const { repository } = (await api(port, '/api/runs/run-a')).body;
+    assert.deepEqual([repository.files, repository.truncated], [['docs/a.md', 'docs/sub/b.md', 'more/z.md'], false], locations);
+  }
+});
+
+test('B-12 a node_modules folder under a location is listed like any other', async (t) => {
   const { root } = repo(t, 'documents: { locations: [docs] }\n');
   run(root, 'run-a');
-  put(root, { 'docs/a.md': 'a', 'docs/node_modules/pkg/readme.md': 'b', 'docs/sub/node_modules/x.html': 'c' });
+  put(root, { 'docs/node_modules/pkg/readme.md': 'b' });
   const port = await boot(t, root);
-  const { repository } = (await api(port, '/api/runs/run-a')).body;
-  assert.deepEqual([repository.files, repository.pages], [['docs/a.md'], {}]);
+  assert.deepEqual((await api(port, '/api/runs/run-a')).body.repository.files, ['docs/node_modules/pkg/readme.md']);
 });
 
 test('B-30 run detail reports the format', async (t) => {
