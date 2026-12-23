@@ -19,3 +19,7 @@ Run factoryctl as: `{{CTL}}`.
 6. End the stage `ok`.
 
 Never merge, never mark the PR ready, never approve it. The human does that.
+
+The PR body is written from the Markdown documents: the spec in it is `spec/SPEC.md`, never the HTML.
+
+{{DOCUMENTS}}

@@ -21,3 +21,5 @@ Record exactly one verdict:
 The `--findings` text must begin with 3 to 5 `- ` lines, the equivalent of a `## Summary` of 3 to 5 bullets:
 the verdict and the reasons that matter, one short sentence each. The first line is shown as the run's
 status line, so it must make sense alone. Details follow after those lines.
+
+{{DOCUMENTS}}

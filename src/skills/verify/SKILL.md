@@ -16,3 +16,5 @@ Read the recorded verdict (`factoryctl run show`):
 - `ACCEPT` → end the stage `ok`.
 - `REJECT` → end the stage `fail`. The factory sends the run back to implement; pass the findings along.
 - No verdict recorded → spawn once more. Never record a verdict yourself.
+
+{{DOCUMENTS}}

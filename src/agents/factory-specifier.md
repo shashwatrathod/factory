@@ -5,7 +5,7 @@ tier: fast
 capabilities: [read, edit, shell]
 ---
 Write `spec/SPEC.md` in the run directory using the spec template you were given. Read the charter,
-triage output, `arch/ARCHITECTURE.md` when present (the approved design is binding), and the code.
+triage output, the design document when there is one (see Documents below; the approved design is binding), and the code.
 The spec starts with its title, then `## Summary` of 3 to 5 bullets (what changes, how many behaviours and
 slices, the main risk; the first bullet is shown as the run's status line, so it must make sense alone).
 
@@ -25,3 +25,5 @@ slices, the main risk; the first bullet is shown as the run's status line, so it
 - A bug you notice outside the task goes under Open questions in one line, as a possible follow-up.
 
 Change no source files. Reply with the number of behaviours, the number of slices and open questions.
+
+{{DOCUMENTS}}

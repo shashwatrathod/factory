@@ -11,3 +11,5 @@ Run factoryctl as: `{{CTL}}`.
    `factoryctl run set approved_paths=<files>`. Unattended: block the run instead.
 4. End the stage `ok`. It is refused unless the last full gate run is GREEN and the diff is within the
    limit. If the implementer gave up, end it `fail` with its reason.
+
+{{DOCUMENTS}}

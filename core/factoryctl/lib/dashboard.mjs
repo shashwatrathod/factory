@@ -12,6 +12,7 @@ import { folderExists, isProjectId, projectId, readRegistry, registryResolver } 
 import { allEconomics, projectSummary } from './central.mjs';
 import { agentDetail, boardOf, buildBoard, buildEconomics, isAgentId, ledgerTotal } from './board.mjs';
 import { createPoller } from './cost-poller.mjs';
+import { documentsView, gateVersion, refusePage, repositoryDoc, servePage } from './pages.mjs';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const TEXT = /\.(md|json|jsonl|log|txt)$/;
@@ -129,7 +130,8 @@ function overview(root) {
   };
 }
 
-export function detail(root, id) {
+/** `page` (`{ project, token }`) is what page addresses are made from; without it `pages` are empty. */
+export function detail(root, id, page) {
   const run = loadRun(root, id);
   const dir = runDir(root, id);
   const verdicts = fs.readdirSync(path.join(dir, 'gates'))
@@ -138,7 +140,7 @@ export function detail(root, id) {
     .sort((a, b) => a.ts.localeCompare(b.ts));
   const all = events(root, id, 0);
   const history = all.filter((e) => e.type === 'verdict');
-  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full) };
+  return { ...run, gates: gates(root, run), verdicts, history, agents: agentRows(all), events: all.slice(-300), artifacts: artifacts(dir).filter((f) => !/^(templates|cost)\//.test(f)), cost: costOf(root, id, full), ...documentsView(root, id, page) };
 }
 
 /**
@@ -170,7 +172,7 @@ function resume(root, run, central) {
  * `/api/p/<id>/...`; `resolve(id) -> root | null` and `list() -> [{id, name, root}]` default to the registry.
  * Single-project mode builds a resolver with exactly one project and also keeps the unprefixed routes.
  * `refresh(runId, root) -> ChildProcess` (default: the bundled CLI's `cost`), `tickMs`, `killMs`, `skipMs`, `pingMs`,
- * `stampMs` and `now` are test seams.
+ * `stampMs`, `now` and `readFile` (reads a served page file) are test seams.
  */
 export function createServer(root, token = crypto.randomBytes(18).toString('base64url'), opts = {}) {
   const { central = false, stampMs = 700, pingMs = 25000, tickMs = 5000, now = () => new Date() } = opts;
@@ -195,8 +197,9 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
     res.end(type === 'application/json' ? JSON.stringify(body) : body);
   };
 
+  // The token in the address serves reads and event streams only; a decision needs the header.
   const authorized = (req, url) => {
-    const given = Buffer.from(String(req.headers['x-factory-token'] || url.searchParams.get('t') || ''));
+    const given = Buffer.from(String(req.headers['x-factory-token'] || (req.method === 'GET' && url.searchParams.get('t')) || ''));
     const want = Buffer.from(token);
     return given.length === want.length && crypto.timingSafeEqual(given, want);
   };
@@ -290,8 +293,17 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
   const poller = createPoller({ pending, refresh: opts.refresh, tickMs, killMs: opts.killMs, skipMs: opts.skipMs, now });
 
   const server = http.createServer((req, res) => {
+    // Decided on the address as sent: every answer under it is sealed, and none of them takes the token.
+    const page = req.url.startsWith('/page/');
     // Refuse other hostnames so a web page cannot reach this server by DNS rebinding.
-    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return send(res, 403, { error: 'bad host' });
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) return page ? refusePage(res, 403, 'bad host') : send(res, 403, { error: 'bad host' });
+    if (page) {
+      try {
+        return servePage(req, res, { token, resolve, readFile: opts.readFile });
+      } catch {
+        return refusePage(res, 404, 'not found');
+      }
+    }
     try {
       const url = new URL(req.url, 'http://localhost');
       const raw = url.pathname.split('/').filter(Boolean);
@@ -334,9 +346,13 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
         });
         req.on('end', () => {
           try {
-            const { decision, comment } = JSON.parse(body || '{}');
+            const { decision, comment, version } = JSON.parse(body || '{}');
             if (decision === 'reject' && !String(comment ?? '').trim()) return send(res, 400, { error: 'comment required' });
             const run = loadRun(dir, rest[1]);
+            // Only a waiting gate: a decided one keeps its own message from decideGate.
+            if (version !== undefined && readGate(dir, run.id, rest[2])?.status === 'pending' && version !== gateVersion(dir, run.id, rest[2])) {
+              return send(res, 409, { error: 'the document changed since you opened it; reload and read it again' });
+            }
             const gate = decideGate(dir, run.id, rest[2], decision, { by: 'dashboard', comment: String(comment || '') });
             send(res, 200, { gate, resumed: resume(dir, run, central) });
           } catch (e) {
@@ -351,7 +367,7 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       if (rest[0] === 'runs' && rest.length === 1) return send(res, 200, overview(dir));
       if (rest[0] === 'board' && rest.length === 1) return send(res, 200, buildBoard(dir, { now: now(), poller: poller.view(id), refreshOf: (run) => poller.refreshOf(id, run) }));
       if (rest[0] === 'economics' && rest.length === 1) return send(res, 200, buildEconomics(dir));
-      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1]), board: boardOf(dir, rest[1], now(), (run) => poller.refreshOf(id, run)) });
+      if (rest[0] === 'runs' && rest.length === 2) return send(res, 200, { ...detail(dir, rest[1], { project: id, token }), board: boardOf(dir, rest[1], now(), (run) => poller.refreshOf(id, run)) });
       if (rest[0] === 'runs' && rest[2] === 'agents') {
         if (rest.length !== 4 || !isAgentId(rest[3])) return send(res, 404, missing);
         const one = agentDetail(dir, rest[1], rest[3], now());
@@ -359,6 +375,10 @@ export function createServer(root, token = crypto.randomBytes(18).toString('base
       }
       if (rest[0] === 'runs' && rest[2] === 'artifact') {
         const run = loadRun(dir, rest[1]);
+        if (url.searchParams.has('doc')) {
+          const text = repositoryDoc(dir, run, url.searchParams.get('doc'));
+          return text === null ? send(res, 404, missing) : send(res, 200, text, 'text/plain');
+        }
         const file = confined(runDir(dir, run.id), url.searchParams.get('path'));
         if (!file) return send(res, 404, missing);
         return send(res, 200, tail(file, Number(url.searchParams.get('tail')) || 0), 'text/plain');

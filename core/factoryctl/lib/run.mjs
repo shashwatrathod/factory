@@ -157,7 +157,41 @@ export const gateFile = (root, id, name) => path.join(runDir(root, id), 'gates',
 
 const ARTIFACTS = { architect: 'arch/ARCHITECTURE.md', spec: 'spec/SPEC.md' };
 
-export function requestGate(root, run, name, artifact = ARTIFACTS[name] || null) {
+/** The document a stage must write and its gate names. Only the architecture one can be HTML; `cfg` is read for it. */
+const artifactOf = (cfg, name) => (name === 'architect' && cfg.documents.format === 'html' ? 'arch/ARCHITECTURE.html' : ARTIFACTS[name] || null);
+
+/** The files each stage writes, per `documents.format`. */
+const OUTPUTS = {
+  markdown: { architect: ['arch/ARCHITECTURE.md', 'arch/ADR.md'], spec: ['spec/SPEC.md'] },
+  'markdown+html': { architect: ['arch/ARCHITECTURE.md', 'arch/ADR.md', 'arch/ARCHITECTURE.html', 'arch/ADR.html'], spec: ['spec/SPEC.md', 'spec/SPEC.html'] },
+  html: { architect: ['arch/ARCHITECTURE.html', 'arch/ADR.md', 'arch/ADR.html'], spec: ['spec/SPEC.md', 'spec/SPEC.html'] },
+};
+
+/**
+ * Why the architecture gate may not open in `html` format: a Markdown design beside the HTML could be read as the
+ * design although nobody is asked to approve it.
+ */
+function leftOver(root, run, cfg) {
+  if (cfg.documents.format !== 'html' || !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.architect))) return null;
+  return `${ARTIFACTS.architect} also exists, but documents.format is html: carry anything still current into arch/ARCHITECTURE.html, then delete ${ARTIFACTS.architect}`;
+}
+
+/**
+ * `documents` for a stage action; absent with the default settings. After the architect stage, `design` names the
+ * approved architecture document, which stays the design when the format changes.
+ */
+function documentsOf(root, run, cfg, id) {
+  const { format, locations } = cfg.documents;
+  const gate = id === 'architect' ? null : readGate(root, run.id, 'architect');
+  const design = gate?.status === 'approved' ? gate.artifact : null;
+  if (format === 'markdown' && !locations.length && !design?.endsWith('.html')) return {};
+  const outputs = OUTPUTS[format][id];
+  return { documents: { format, locations, ...(outputs && { outputs }), ...(design && { design }) } };
+}
+
+export function requestGate(root, run, name, artifact = artifactOf(name === 'architect' ? loadConfig(root) : null, name)) {
+  const refused = name === 'architect' && leftOver(root, run, loadConfig(root));
+  if (refused) throw new FactoryError(refused);
   const gate = { name, status: 'pending', artifact, requested: now(), decided: null, by: null, comment: null };
   writeJson(gateFile(root, run.id, name), gate);
   addEvent(root, run.id, 'gate.requested', { gate: name, artifact });
@@ -304,8 +338,11 @@ export function startStage(root, run, id) {
 /** The reasons a stage may not be reported successful. These are checked in code, not by the agent. */
 function unmet(root, run, stage, cfg) {
   if (stage.id === 'architect' && run.arch_needed === null) return 'record the decision first: run set arch_needed=true|false';
-  if (stage.id === 'architect' && run.arch_needed && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.architect)))
-    return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
+  const arch = artifactOf(cfg, 'architect');
+  if (stage.id === 'architect' && run.arch_needed && !fs.existsSync(path.join(runDir(root, run.id), arch)))
+    return `arch_needed is true but ${arch} does not exist`;
+  const refused = stage.id === 'architect' && run.arch_needed && leftOver(root, run, cfg);
+  if (refused) return refused;
   if (stage.id === 'spec' && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
   const tree = fingerprint(root, run);
   const stale = (evidence) => (evidence?.tree ?? null) !== tree;
@@ -365,7 +402,7 @@ export function endStage(root, run, id, { status = 'ok', note = '' } = {}) {
 
   if (status === 'ok' && needsHuman(stage, { root, run, cfg })) {
     stage.status = 'gated';
-    requestGate(root, run, id);
+    requestGate(root, run, id, artifactOf(cfg, id));
     run.status = 'awaiting_human';
   } else {
     stage.status = status;
@@ -445,6 +482,7 @@ export function nextAction(root, run) {
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
       ...policyFiles(root),
+      ...documentsOf(root, run, cfg, stage.id),
       unattended: run.unattended,
     };
   }

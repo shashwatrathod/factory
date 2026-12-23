@@ -22,6 +22,9 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `dashboard.port` / `resume_command` | `[]` disables headless resume |
 | `dashboard.allow_resume` | whether a dashboard decision may start `resume_command`. Unset: `true` for `factoryctl dashboard`, `false` for `dashboard --all`. An explicit value is honoured in both |
 | `pricing.models.<id>.<kind>` | USD per million tokens for the cost report; see [Prices](#prices) |
+| `documents.format` | `markdown` (default), `markdown+html`, `html`: what agents write; see [HTML pages](#html-pages) |
+| `documents.locations` | folders with this repository's architecture documents, shown in the dashboard; see [HTML pages](#html-pages) |
+| `documents.assets` | more folders that HTML pages may load files from |
 
 ## Where the files are: private and team
 
@@ -82,11 +85,50 @@ The sidebar has three views for a project. The address names the view and the op
   server again every 30 seconds, and ages and bars move on each second.
 
 Clicking a card or row opens the run panel, with the tabs Agents, Documents, Gates, Cost and Log. Approve and Request
-changes are at its foot; Escape closes it when it lies over the page. Documents lists the run's markdown files. Log shows
+changes are at its foot; Escape closes it when it lies over the page. Documents lists the run's markdown files and HTML
+pages, and the documents in `documents.locations` (see [HTML pages](#html-pages)). Log shows
 the run's events, its containers and the `.log` files in the run's `logs/` directory; other files there are not shown.
+
+Approve and Request changes take the token only from the `x-factory-token` header, never from `?t=` in the address.
+The page also sends which version of the gate's document it showed; if the document or its HTML version changed since,
+the decision is refused and you are asked to reload. Decisions in chat are not checked this way.
 
 There is no list view, command menu, keyboard shortcut set or new Costs page. "Costs" opens the estimate view described
 below.
+
+### HTML pages
+
+A `.html` file beside a `.md` file (`ARCHITECTURE.html`, `ARCHITECTURE.md`) is its HTML version. The Documents tab shows
+it in a frame, with a switch to Markdown and "Open in new tab".
+
+`documents.format` says what agents write. With `markdown+html` they write both and you approve the Markdown; missing
+HTML blocks nothing. With `html` the architecture document is `arch/ARCHITECTURE.html` alone, which the architect stage
+requires and its gate names; it opens with an HTML comment holding the `## Summary` bullets. A left-over
+`arch/ARCHITECTURE.md` keeps that gate from opening until it is deleted. A design already approved stays the design if
+you change the format during a run. The spec and the decision
+record keep their Markdown in every format. When a page is older than its Markdown, the Markdown is shown first.
+An older plugin cannot finish a run that has only HTML: set `format: markdown` before rolling back.
+
+```yaml
+documents:
+  format: markdown+html
+  locations: [docs/architecture]   # documents to show; their folders may also be loaded from
+  assets: [docs/assets]            # more folders pages may load from
+```
+
+Folders are relative to the repository root and searched without hidden files. They cannot be the root, `.git` or
+`.factory`. At most 200 repository documents are listed. A run with a worktree shows the worktree's copies.
+
+- **What a page can do.** It runs scripts and loads local and internet resources. It cannot reach the dashboard, its
+  token or its API. Browser storage, cookies and links that start with `/` do not work; use relative links.
+- **What a page can read.** The run's `arch/` and `spec/` folders, `locations` and `assets`, and only web file types
+  (HTML, CSS, JavaScript, JSON, images, fonts, audio, video). **A page can send out anything it can read**, so never list
+  a folder that holds secrets.
+- **After approval.** A script loaded from the internet can change what a page shows, and a page can imitate a button.
+  It cannot approve.
+- A refused file is logged by the dashboard as `page refused: <path>`. Page addresses stop working when the dashboard
+  restarts; reload it.
+- Before relying on this, open `tests/e2e/hostile-page.html` in each browser you use; its comment says how.
 
 ### One project or several
 

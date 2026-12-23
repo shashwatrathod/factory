@@ -26,32 +26,96 @@ const nowOf = (ui) => (typeof ui.now === 'function' ? ui.now() : ui.now ?? Date.
 const table = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>\n${rows.join('\n')}</tbody></table></div>`;
 
 /** The drawer's own state: what the operator chose, kept across re-renders. */
-export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, inline: false, wide: false, sec: {}, sending: false, refusal: '', decided: null, copied: false, ...over });
+export const newUi = (over = {}) => ({ tab: 'agents', files: [], gateSeen: null, log: null, logText: null, texts: {}, view: {}, auto: {}, viewGate: null, frame: null, shown: {}, seen: {}, warned: {}, scroll: 0, note: '', failed: '', drafts: {}, columns: [], agent: null, agentData: null, fullTask: false, containers: null, inline: false, wide: false, sec: {}, sending: false, refusal: '', decided: null, copied: false, ...over });
 
 // ---- documents ---------------------------------------------------------------------------------
+
+// A repository document's name carries this, so it cannot be taken for a run file with the same path.
+const REPO = 'repo:';
+const htmlOf = (name) => name.replace(/\.md$/, '.html');
+const bare = (name) => (name.startsWith(REPO) ? name.slice(REPO.length) : name);
+
+/** The page URL of a document's HTML version, or null. */
+function pageOf(d, name) {
+  const pages = (name.startsWith(REPO) ? d.repository?.pages : d.pages) || {};
+  const url = pages[htmlOf(bare(name))];
+  return typeof url === 'string' && url.startsWith('/page/') ? url : null;
+}
+
+/** The Markdown names, plus the pages that have none. */
+const withPages = (md, pages) => {
+  const alone = Object.keys(pages || {}).filter((p) => !md.includes(p.replace(/\.html$/, '.md')));
+  return alone.length ? [...md, ...alone].sort() : md;
+};
 
 /**
  * Which documents to show: a newly pending gate's artifact is chosen once per
  * run/gate/requested key; otherwise the selection stays while its file exists; the default is ARCHITECTURE.md,
- * else the first .md. `compare` lists the groups that get a compare button.
+ * else the first document of the run. `compare` lists the groups that get a compare button.
  */
 export function pickDocs(d, ui = {}) {
-  const list = (d.artifacts || []).filter((f) => f.endsWith('.md'));
+  const list = withPages((d.artifacts || []).filter((f) => f.endsWith('.md')), d.pages);
+  const repo = withPages(d.repository?.files || [], d.repository?.pages).map((f) => REPO + f);
   let [files, gateSeen] = [ui.files || [], ui.gateSeen ?? null];
   const waiting = d.status === 'awaiting_human' && (d.gates || []).find((g) => g.status === 'pending');
   const key = waiting && `${d.id}/${waiting.name}/${waiting.requested}`;
-  if (key && key !== gateSeen && list.includes(waiting.artifact)) [files, gateSeen] = [[waiting.artifact], key];
-  if (!files.some((f) => list.includes(f))) files = list.length ? [list.find((f) => f === 'arch/ARCHITECTURE.md') || list[0]] : [];
-  const compare = COMPARE.map(([prefix, label]) => ({ label, files: list.filter((f) => f.startsWith(prefix)) })).filter((c) => c.files.length > 1);
-  return { list, files, gateSeen, compare };
+  // An HTML gate document is listed under its Markdown when there is one.
+  const named = waiting && (list.includes(waiting.artifact) ? waiting.artifact : waiting.artifact?.replace(/\.html$/, '.md'));
+  if (key && key !== gateSeen && list.includes(named)) [files, gateSeen] = [[named], key];
+  // A page chosen alone is listed under its Markdown once that appears.
+  files = files.map((f) => (list.includes(f) || repo.includes(f) || !f.endsWith('.html') ? f : f.replace(/\.html$/, '.md')));
+  if (!files.some((f) => list.includes(f) || repo.includes(f))) files = list.length ? [list.find((f) => /^arch\/ARCHITECTURE\.(md|html)$/.test(f)) || list[0]] : [];
+  const compare = COMPARE.map(([prefix, label]) => ({ label, files: list.filter((f) => f.startsWith(prefix) && f.endsWith('.md')) })).filter((c) => c.files.length > 1);
+  return { list, repo, files, gateSeen, compare };
 }
 
-/** Fetches documents from `<apiBase>/runs/:id/artifact`. Never throws: a file that cannot be read is `{ error }`. */
+/** The view of a document: what the operator pressed, else what was decided when it was last opened. */
+const viewOf = (d, f, ui) => ui.view?.[f] ?? ui.auto?.[f] ?? (d.outdated?.includes(f) ? 'md' : 'html');
+
+/** The page URL to show in the frame: one document, with an HTML version, in the HTML view. */
+const framedUrl = (d, files, ui) => (files.length === 1 && viewOf(d, files[0], ui) !== 'md' ? pageOf(d, files[0]) : null);
+
+// The run documents that should have an HTML version when the format asks for HTML.
+const PAIRED = ['arch/ARCHITECTURE.md', 'arch/ADR.md', 'spec/SPEC.md'];
+
+/**
+ * Decides which view a document with a page opens in: the Markdown when the page is older. The decision stands
+ * through live updates, so they never swap what is being read; Reload, choosing a document, coming back to the tab
+ * and a newly requested gate decide again. The operator's own HTML or Markdown press (`ui.view`) is never changed.
+ */
+function chooseViews(d, sel, ui) {
+  const gate = gateOf(d);
+  const key = gate && `${gate.name}/${gate.requested}`;
+  if (key && key !== ui.viewGate) [ui.viewGate, ui.auto] = [key, {}];
+  ui.auto ??= {};
+  for (const f of sel.files) {
+    // A page that was on screen alone stays on screen once its Markdown appears.
+    const alone = ui.files?.includes(htmlOf(f)) && f.endsWith('.md');
+    // Without a page the Markdown is what is read, so a first page arriving live does not take its place.
+    ui.auto[f] ||= !pageOf(d, f) || (!alone && d.outdated?.includes(f)) ? 'md' : 'html';
+  }
+}
+
+/** Why a run document shows as Markdown, when that needs saying. */
+function noteOf(d, f) {
+  if (f.startsWith(REPO)) return '';
+  const url = pageOf(d, f);
+  const note = url ? d.outdated?.includes(f) && 'The HTML version is older than the Markdown; showing the Markdown.'
+    : PAIRED.includes(f) && ['markdown+html', 'html'].includes(d.documents?.format) && 'No HTML version of this document; showing the Markdown.';
+  return note ? `<p class="notice">${note}</p>` : '';
+}
+
+const gateOf = (d) => (d.gates || []).find((g) => g.status === 'pending');
+
+/**
+ * Fetches documents from `<apiBase>/runs/:id/artifact`. Never throws: a file that cannot be read is `{ error }`.
+ */
 export async function loadTexts(api, apiBase, id, files) {
   const out = {};
   await Promise.all(files.map(async (f) => {
     try {
-      out[f] = { text: String(await api(`${apiBase}/runs/${encodeURIComponent(id)}/artifact?path=${encodeURIComponent(f)}`)) };
+      const query = f.startsWith(REPO) ? 'doc' : 'path';
+      out[f] = { text: String(await api(`${apiBase}/runs/${encodeURIComponent(id)}/artifact?${query}=${encodeURIComponent(bare(f))}`)) };
     } catch (e) {
       out[f] = { error: e.message };
     }
@@ -74,20 +138,78 @@ const markup = (text, render) => (render
   ? `<div class="md">${render(text).replace(/<a href="(?!https:\/\/)[^"]*"[^>]*>(.*?)<\/a>/g, '$1')}</div>`
   : `<pre class="plain">${esc(text)}</pre>`);
 
-function docsTab(sel, ui) {
-  if (!sel.list.length) return '<p class="empty">No documents yet.</p>';
+/**
+ * The state of the shown page: `src` is what the frame loaded and `version` the gate version that went with it.
+ * A live update never changes either; only choosing another document or pressing Reload loads again.
+ */
+function frameOf(d, ui, doc, url) {
+  const gate = gateOf(d);
+  const current = gate && htmlOf(gate.artifact || '') === htmlOf(doc) ? d.versions?.[gate.name] : undefined;
+  const path = (u) => u.split('?')[0];
+  // A page older than the Markdown that is up for approval: the version covers text this page does not show.
+  const newer = !!d.outdated?.includes(doc);
+  const behind = newer && !gate?.artifact?.endsWith('.html');
+  let f = ui.frame;
+  if (!f || htmlOf(f.doc) !== htmlOf(doc) || path(f.src) !== path(url)) f = ui.frame = { doc, src: url, version: current, gate: current === undefined ? null : gate.name, behind };
+  else if (f.src === url && current !== undefined && f.gate !== gate.name) Object.assign(f, { version: current, gate: gate.name, behind });
+  f.stale = f.src !== url || (f.gate !== null && current !== undefined && f.version !== current);
+  // What was behind when it loaded stays so until it loads again, whatever the files say now.
+  f.older = newer || f.behind;
+  return f;
+}
+
+const SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads';
+const fileName = (doc) => htmlOf(bare(doc)).split('/').pop();
+const frameHtml = (f) => `<div class="framebox"><small>${esc(fileName(f.doc))}</small><iframe sandbox="${SANDBOX}" title="${esc(fileName(f.doc))}" src="${esc(f.src)}"></iframe></div>`;
+
+/** The Documents tab, and the page to put in a frame below it (null for Markdown). */
+function docsTab(d, sel, ui) {
+  if (!sel.list.length && !sel.repo.length) return { body: '<p class="empty">No documents yet.</p>', frame: null };
   const pick = (files, label, on) => `<button class="tab${on ? ' on' : ''}" data-files="${esc(JSON.stringify(files))}">${esc(label)}</button>`;
-  const picker = [
-    ...sel.list.map((f) => pick([f], f, sel.files.length === 1 && sel.files[0] === f)),
-    ...sel.compare.map((c) => pick(c.files, c.label, false)),
-  ].join('');
+  const one = (f) => pick([f], bare(f), sel.files.length === 1 && sel.files[0] === f);
+  const picker = [...sel.list.map(one), ...sel.compare.map((c) => pick(c.files, c.label, false))].join('');
+  const group = sel.repo.length
+    ? `\n<details class="repo"${ui.sec?.repo ? ' open' : ''}><summary data-sec="repo">Repository</summary><div class="row wrap">${sel.repo.map(one).join('')}</div>${d.repository?.truncated ? '<p class="empty">Showing the first 200 documents.</p>' : ''}</details>`
+    : '';
+  const head = `<div class="row wrap">${picker}</div>${group}`;
+
+  const single = sel.files.length === 1 ? sel.files[0] : null;
+  const url = single && pageOf(d, single);
+  const framed = framedUrl(d, sel.files, ui);
+  let bar = '';
+  if (url) {
+    const to = (view, label) => `<button class="tab${(framed ? 'html' : 'md') === view ? ' on' : ''}" data-view="${view}">${label}</button>`;
+    const views = single.endsWith('.html') ? '' : `${to('html', 'HTML')}${to('md', 'Markdown')}`;
+    bar = `\n<div class="row wrap"><small>${esc(bare(single))}</small>${views}<a href="${esc(url)}" target="_blank" rel="noopener" data-k="open">Open in new tab</a></div>`;
+  }
+  if (framed) {
+    const frame = frameOf(d, ui, single, framed);
+    const changed = frame.stale ? '\n<p class="notice">This file changed. <button data-reload="1">Reload</button></p>' : '';
+    const older = frame.older ? '\n<p class="notice">The HTML version is older than the Markdown. Switch to Markdown to read the current text.</p>' : '';
+    return { body: `${head}${bar}${changed}${older}`, frame };
+  }
   const panes = sel.files.map((f) => {
     const t = ui.texts?.[f];
     const waiting = !t || (t.error === undefined && ui.markdown === undefined);
     const body = waiting ? '<p class="empty">Loading…</p>' : t.error !== undefined ? `<p class="empty">Could not load this file: ${esc(t.error)}</p>` : markup(t.text, ui.markdown);
-    return `<article class="doc"><small>${esc(f)}</small>${body}</article>`;
+    return `<article class="doc"><small>${esc(bare(f))}</small>${noteOf(d, f)}${body}</article>`;
   });
-  return `<div class="row wrap">${picker}</div>\n<div class="panes">${panes.join('\n')}</div>`;
+  return { body: `${head}${bar}\n<div class="panes">${panes.join('\n')}</div>`, frame: null };
+}
+
+/**
+ * Notes which documents this render puts on screen (or starts loading), and the version of the pending gate's one
+ * when what is shown is known to be that version. A version bound to a page that was behind counts only while its
+ * warning is on screen (`ui.warned`, cleared by every render).
+ */
+function remember(d, ui, sel, frame) {
+  for (const f of frame ? [frame.doc] : sel.files) if (ui.shown) ui.shown[htmlOf(f)] = true;
+  const gate = gateOf(d);
+  if (!gate?.artifact || !ui.seen) return;
+  const shown = frame
+    ? (frame.gate === gate.name ? frame.version : undefined)
+    : sel.files.includes(gate.artifact) && ui.markdown !== undefined && ui.texts?.[gate.artifact]?.text !== undefined ? ui.texts[gate.artifact].version : undefined;
+  if (shown !== undefined) (frame?.behind ? ui.warned : ui.seen)[gate.name] = shown;
 }
 
 // ---- tabs --------------------------------------------------------------------------------------
@@ -268,13 +390,25 @@ ${ui.refusal ? `<p class="err" role="alert">${esc(ui.refusal)}</p>` : ''}<div cl
  * rendering applies the document choice to it so the next render keeps it.
  */
 export function renderDrawer(d, ui = {}) {
+  const { pre, frame, post } = drawerParts(d, ui);
+  return `${pre}${frame ? `\n${frameHtml(frame)}` : ''}${post}`;
+}
+
+/** The drawer around the frame: what stands above it, the page to frame (or null) and what stands below. */
+function drawerParts(d, ui) {
   const b = d.board || {};
   const card = b.card || {};
   const sel = pickDocs(d, ui);
+  if (ui.tab === 'documents') chooseViews(d, sel, ui); // before `ui.files` moves on: it says what was on screen
   Object.assign(ui, { files: sel.files, gateSeen: sel.gateSeen });
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'agents';
   const now = nowOf(ui);
-  const body = { agents: () => agentsTab(d, b, ui, now) +(ui.agent ? '' : happened(d)), documents: () => docsTab(sel, ui), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
+  const docs = tab === 'documents' ? docsTab(d, sel, ui) : null;
+  if (!docs?.frame) ui.frame = null;
+  if (!docs) ui.auto = {}; // coming back to the tab decides the views again
+  ui.warned = {};
+  if (docs) remember(d, ui, sel, docs.frame);
+  const body = docs ? docs.body : { agents: () => agentsTab(d, b, ui, now) +(ui.agent ? '' : happened(d)), gates: () => gatesTab(d, b), cost: () => costTab(d, b), log: () => logTab(d, ui) }[tab]();
   const arch = typeof d.arch_needed === 'boolean' ? `${d.arch_needed ? '' : 'no '}design discussion needed` : null;
   const facts = [d.slices > 1 ? `slice ${d.slice}/${d.slices}` : null, card.round > 1 ? `round ${card.round}` : null, d.unattended ? 'unattended' : null, arch].filter(Boolean).join(' · ');
   const title = card.title || d.task;
@@ -285,12 +419,13 @@ export function renderDrawer(d, ui = {}) {
   const sum = reason ? `<p class="d-sum bad">${esc(reason)}</p>` : card.status_line?.text ? `<p class="d-sum">${esc(card.status_line.text)}</p>` : '';
   // Beside the Inbox list the panel is part of the page: it has nothing to close or widen.
   const controls = ui.inline ? '' : `<button class="expand" data-expand="1" aria-pressed="${!!ui.wide}">Expand</button><button class="close" data-close="1" aria-label="Close">×</button>`;
-  return `<div class="d-top">${card.state ? glyph(kind, name) : ''}${card.issue ? `<span>#${esc(card.issue)}</span>` : ''}<code class="branch" title="${esc(d.id)}">${esc(d.branch || d.id)}</code><span class="r"></span>${controls}</div>
+  const pre = `<div class="d-top">${card.state ? glyph(kind, name) : ''}${card.issue ? `<span>#${esc(card.issue)}</span>` : ''}<code class="branch" title="${esc(d.id)}">${esc(d.branch || d.id)}</code><span class="r"></span>${controls}</div>
 <div class="d-head"><b class="title">${esc(title)}</b></div>
 ${sum}${taskBlock(d.task, title, ui.fullTask)}${facts ? `<p class="meta">${esc(facts)}</p>` : ''}${pipeline(d.stages)}
 ${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : ''}
 <nav class="row tabs" role="tablist">${TABS.map(([k, label]) => `<button class="tab${k === tab ? ' on' : ''}" role="tab" aria-selected="${k === tab}" data-tab="${k}">${label}</button>`).join('')}</nav>
-<div class="d-body" role="tabpanel">${body}</div>${decideBar(d, card, ui)}`;
+<div class="d-body" role="tabpanel">${body}</div>`;
+  return { pre, frame: docs?.frame ?? null, post: decideBar(d, card, ui) };
 }
 
 const CONTROLS = 'button,a,summary,textarea';
@@ -313,6 +448,32 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   // A passive repaint was skipped because a comment was being typed.
   let owed = false;
   const fresh = () => newUi({ drafts, draftKey: keyOf, columns, now, markdown });
+  // The elements around a shown page. A frame that leaves the document loads again, so they are updated in place.
+  let mounted = null;
+
+  function show(parts) {
+    const doc = el.ownerDocument;
+    if (!parts.frame || !doc?.createElement) {
+      mounted = null;
+      el.innerHTML = `${parts.pre}${parts.frame ? frameHtml(parts.frame) : ''}${parts.post}`;
+      return;
+    }
+    if (mounted?.state !== parts.frame) {
+      const [pre, box, post, label, frame] = ['div', 'div', 'div', 'small', 'iframe'].map((tag) => doc.createElement(tag));
+      [pre.className, box.className, post.className] = ['part', 'framebox', 'part'];
+      const name = fileName(parts.frame.doc);
+      label.innerHTML = esc(name);
+      // The seal goes on before the address, so the page never loads without it.
+      frame.setAttribute('sandbox', SANDBOX);
+      frame.setAttribute('title', name);
+      frame.setAttribute('src', parts.frame.src);
+      box.append(label, frame);
+      el.replaceChildren(pre, box, post);
+      mounted = { state: parts.frame, pre, post, frame };
+    }
+    mounted.pre.innerHTML = parts.pre;
+    mounted.post.innerHTML = parts.post;
+  }
 
   function paint(active = false) {
     if (stopped || !run) return;
@@ -320,12 +481,16 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
     owed = false;
     if (!active) ui.scroll = el.scrollTop;
     const held = el.ownerDocument?.activeElement;
-    const had = held && held !== el && el.contains?.(held) ? identity(held) : null;
+    // Focus inside the page stays there: the frame is not redrawn.
+    const had = held && held !== el && held !== mounted?.frame && el.contains?.(held) ? identity(held) : null;
     const caret = had && typeof held.selectionStart === 'number' ? [held.selectionStart, held.selectionEnd] : null;
     el.className = ui.inline ? 'drawer inline' : ui.wide ? 'drawer wide' : 'drawer';
     // Without a run yet there is still a way to close the panel.
-    el.innerHTML = detail ? renderDrawer(detail, ui)
-      : `<div class="d-head"><b class="title">Run</b>${ui.inline ? '' : '<button class="close" data-close="1" aria-label="Close">×</button>'}</div>${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
+    if (detail) show(drawerParts(detail, ui));
+    else {
+      mounted = null;
+      el.innerHTML = `<div class="d-head"><b class="title">Run</b>${ui.inline ? '' : '<button class="close" data-close="1" aria-label="Close">×</button>'}</div>${ui.failed || ui.note ? `<p class="banner" role="alert">${esc(ui.failed || ui.note)}</p>` : '<p class="empty">Loading…</p>'}`;
+    }
     el.scrollTop = ui.scroll;
     if (had) {
       // The same control gets the focus back; one that is gone leaves it in the panel.
@@ -339,13 +504,21 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   async function sync() {
     const mine = gen;
     let changed = false;
-    const same = (a, b) => a?.text === b.text && a?.error === b.error && a?.file === b.file;
-    if (ui.tab === 'documents' && ui.files.length) {
+    const same = (a, b) => a?.text === b.text && a?.error === b.error && a?.file === b.file && a?.version === b.version;
+    // A page in the frame needs no text, and a page without Markdown has none.
+    const wanted = !detail || framedUrl(detail, ui.files, ui) ? [] : ui.files.filter((f) => !f.endsWith('.html'));
+    if (ui.tab === 'documents' && wanted.length) {
+      // Taken before the request, so the text is never older than the version kept with it.
+      const gate = gateOf(detail);
+      const version = gate && detail.versions?.[gate.name];
       asking ??= (async () => { try { markdown = (await load()) || null; } catch { markdown = null; } })();
-      const [got] = await Promise.all([loadTexts(api, apiBase, run, ui.files), markdown === undefined ? asking : null]);
+      const [got] = await Promise.all([loadTexts(api, apiBase, run, wanted), markdown === undefined ? asking : null]);
       if (stopped || mine !== gen) return;
       if (ui.markdown !== markdown) [ui.markdown, changed] = [markdown, true];
-      for (const [f, v] of Object.entries(got)) if (!same(ui.texts[f], v)) [ui.texts[f], changed] = [v, true];
+      for (const [f, v] of Object.entries(got)) {
+        if (version !== undefined && f === gate.artifact && v.text !== undefined) v.version = version;
+        if (!same(ui.texts[f], v)) [ui.texts[f], changed] = [v, true];
+      }
     }
     if (ui.tab === 'log' && ui.log) {
       const file = ui.log;
@@ -413,6 +586,8 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
   }
 
   const close = () => { gen++; [run, detail] = [null, null]; el.hidden = true; el.innerHTML = ''; };
+  /** The version to send: that of a warned page on screen, else the last one whose text was shown. */
+  const versionOf = (id, gate) => (id === run ? ui.warned[gate] ?? ui.seen[gate] : undefined);
   return {
     setColumns(c) { columns = c || []; ui.columns = columns; },
     /** `tab: 'auto'` picks the tab that helps decide, once the run is known. An inline panel takes no focus. */
@@ -441,6 +616,16 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       if (stopped || !run) return;
       ui.tab = 'agents';
       openAgent(String(id));
+    },
+    /** The version of the gate's document that was last on screen, to send with a decision; undefined if never shown. */
+    version: versionOf,
+    /**
+     * True when the gate's document has been on screen, but never as the version there is to approve: opened before the
+     * gate, or still loading. A decision would then carry no version, so it must not be sent.
+     */
+    unread(id, gate) {
+      const artifact = detail?.gates?.find((g) => g.name === gate && g.status === 'pending')?.artifact;
+      return id === run && !!artifact && detail.versions?.[gate] !== undefined && !!ui.shown[htmlOf(artifact)] && versionOf(id, gate) === undefined;
     },
     /** The comment box lost the focus: make up a repaint it held back. */
     resume() { if (owed) paint(); },
@@ -504,9 +689,11 @@ export function createDrawer({ apiBase, api, el, drafts = {}, keyOf, now, hold =
       }
       if (data.refresh !== undefined) { if (ui.containers?.open) listContainers(); return; }
       if (data.back !== undefined) { [ui.agent, ui.agentData] = [null, null]; paint(true); return; }
+      if (data.reload !== undefined) { [ui.frame, ui.auto] = [null, {}]; ui.scroll = el.scrollTop; paint(true); sync(); return; }
       try {
         if (TABS.some(([k]) => k === data.tab)) ui.tab = data.tab;
-        else if (data.files) ui.files = JSON.parse(data.files).filter((f) => typeof f === 'string');
+        else if (data.view && ui.files.length === 1) ui.view[ui.files[0]] = data.view;
+        else if (data.files) [ui.files, ui.auto] = [JSON.parse(data.files).filter((f) => typeof f === 'string'), {}];
         else if (data.log) [ui.log, ui.logText] = [data.log, null];
         else return;
       } catch { return; }
