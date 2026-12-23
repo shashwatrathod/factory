@@ -38,10 +38,10 @@ const statOf = (p) => {
 /** The configured folders, read on every call. A config that does not load lists none. */
 function settings(root) {
   try {
-    const { locations, assets } = loadConfig(root).documents;
-    return { locations: locations.map(partsOf), assets: assets.map(partsOf) };
+    const { format, locations, assets } = loadConfig(root).documents;
+    return { format, locations: locations.map(partsOf), assets: assets.map(partsOf) };
   } catch {
-    return { locations: [], assets: [] };
+    return { format: 'markdown', locations: [], assets: [] };
   }
 }
 
@@ -109,11 +109,12 @@ function walk(dir, under = []) {
   return entries.filter((e) => !e.name.startsWith('.')).flatMap((e) => (e.isDirectory() ? walk(dir, [...under, e.name]) : [[...under, e.name]]));
 }
 
+/** A page's address, or null without a prefix or when the file is gone again. */
 const urlOf = (prefix, real, parts) => {
-  if (!prefix) return null;
-  const s = fs.statSync(real);
-  return `${prefix}${parts.map(encodeURIComponent).join('/')}?v=${s.mtimeMs}-${s.size}`;
+  const s = prefix && statOf(real);
+  return s ? `${prefix}${parts.map(encodeURIComponent).join('/')}?v=${s.mtimeMs}-${s.size}` : null;
 };
+const listed = (entries) => Object.fromEntries(entries.filter(([, url]) => url));
 
 /** The repository's documents under `locations`, a `.md` and `.html` pair counting as one. */
 function repository(root, run, prefix) {
@@ -138,7 +139,7 @@ function repository(root, run, prefix) {
   const pages = shown.flatMap((d) => (d.html ? [d.html] : [])).sort((a, b) => byName(a.name, b.name));
   return {
     files: shown.flatMap((d) => (d.md ? [d.md.name] : [])).sort(),
-    pages: Object.fromEntries(prefix ? pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)]) : []),
+    pages: listed(pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)])),
     truncated: docs.size > LIMIT,
   };
 }
@@ -187,15 +188,20 @@ export function documentsView(root, id, page) {
     if (version) versions[gate] = version;
   }
   const own = runFolders(root, run.id);
-  const pages = {};
-  for (const sub of prefix ? ['arch', 'spec'] : []) {
+  const pages = [];
+  const outdated = []; // Markdown files changed after their HTML version
+  for (const sub of ['arch', 'spec']) {
     for (const rest of walk(path.join(runDir(root, run.id), sub))) {
       const parts = ['.factory', 'runs', run.id, sub, ...rest];
       const real = /\.html$/.test(rest.at(-1)) && resolveIn(root, own, parts);
-      if (real) pages[[sub, ...rest].join('/')] = urlOf(prefix, real, parts);
+      if (!real) continue;
+      const name = [sub, ...rest].join('/');
+      pages.push([name, urlOf(prefix, real, parts)]);
+      const md = name.replace(/\.html$/, '.md');
+      if (statOf(path.join(runDir(root, run.id), md))?.mtimeMs > statOf(real)?.mtimeMs) outdated.push(md);
     }
   }
-  return { documents: { format: 'markdown' }, pages, versions, repository: repository(root, run, prefix) };
+  return { documents: { format: settings(root).format }, pages: listed(pages), outdated, versions, repository: repository(root, run, prefix) };
 }
 
 // ---- the page route ------------------------------------------------------------------------------

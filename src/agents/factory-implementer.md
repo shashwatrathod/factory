@@ -25,3 +25,5 @@ Rules:
 Start your reply, and any note file you write into the run directory, with `## Summary` of 3 to 5 bullets
 (what you built, what is not done, what to look at first). Then give the verbatim `FACTORY_GATES:` line,
 the behaviour IDs covered, and any existing test you changed.
+
+{{DOCUMENTS}}

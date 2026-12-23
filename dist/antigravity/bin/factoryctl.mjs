@@ -7472,6 +7472,7 @@ import path2 from "node:path";
 var TIERS = ["revival", "greenfield", "oss", "client-production"];
 var MODES = ["docker", "host", "auto"];
 var TRAILERS = ["block", "allow"];
+var FORMATS = ["markdown", "markdown+html", "html"];
 var WHEN = /^(always|arch_needed|load_bearing_touched|tier>=(revival|greenfield|oss|client-production)|issue_label:.+)$/;
 var loadDefaults = () => import_yaml.default.parse(fs2.readFileSync(path2.join(assetDir("templates"), "factory.default.yaml"), "utf8"));
 var isObject = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -7485,9 +7486,9 @@ function mergePipeline(defaults, over) {
   if (!over) return defaults;
   if (!Array.isArray(over)) throw new FactoryError("pipeline must be a list");
   const byId = new Map(defaults.map((s) => [s.id, s]));
-  const listed = over.map((s) => ({ ...byId.get(s.id) || {}, ...s }));
-  const listedIds = new Set(listed.map((s) => s.id));
-  const out = [...listed];
+  const listed2 = over.map((s) => ({ ...byId.get(s.id) || {}, ...s }));
+  const listedIds = new Set(listed2.map((s) => s.id));
+  const out = [...listed2];
   defaults.forEach((stage, i) => {
     if (listedIds.has(stage.id)) return;
     const prev = defaults.slice(0, i).reverse().find((p) => out.some((s) => s.id === p.id));
@@ -7504,11 +7505,12 @@ function badFolder(entry) {
 function folderErrors(documents) {
   if (documents === void 0) return [];
   if (!isObject(documents)) return ["documents must be a mapping"];
-  return ["locations", "assets"].flatMap((key) => {
+  const format = documents.format === void 0 || FORMATS.includes(documents.format) ? [] : [`documents.format must be one of ${FORMATS.join(", ")}`];
+  return format.concat(["locations", "assets"].flatMap((key) => {
     const list = documents[key];
     if (!Array.isArray(list) || !list.every((e) => typeof e === "string")) return [`documents.${key} must be a list of folders`];
     return list.filter(badFolder).map((e) => `documents.${key}: "${e}" is not allowed; name a folder inside the repository other than its root, .git or .factory`);
-  });
+  }));
 }
 function validate(cfg) {
   const errors = folderErrors(cfg.documents);
@@ -7898,7 +7900,19 @@ function needsHuman(stage, ctx) {
 }
 var gateFile = (root, id, name) => path6.join(runDir(root, id), "gates", `approval-${name}.json`);
 var ARTIFACTS = { architect: "arch/ARCHITECTURE.md", spec: "spec/SPEC.md" };
-function requestGate(root, run, name, artifact = ARTIFACTS[name] || null) {
+var artifactOf = (cfg, name) => name === "architect" && cfg.documents.format === "html" ? "arch/ARCHITECTURE.html" : ARTIFACTS[name] || null;
+var OUTPUTS = {
+  markdown: { architect: ["arch/ARCHITECTURE.md", "arch/ADR.md"], spec: ["spec/SPEC.md"] },
+  "markdown+html": { architect: ["arch/ARCHITECTURE.md", "arch/ADR.md", "arch/ARCHITECTURE.html", "arch/ADR.html"], spec: ["spec/SPEC.md", "spec/SPEC.html"] },
+  html: { architect: ["arch/ARCHITECTURE.html", "arch/ADR.md", "arch/ADR.html"], spec: ["spec/SPEC.md", "spec/SPEC.html"] }
+};
+function documentsOf(cfg, id) {
+  const { format, locations } = cfg.documents;
+  if (format === "markdown" && !locations.length) return {};
+  const outputs = OUTPUTS[format][id];
+  return { documents: { format, locations, ...outputs && { outputs } } };
+}
+function requestGate(root, run, name, artifact = artifactOf(name === "architect" ? loadConfig(root) : null, name)) {
   const gate = { name, status: "pending", artifact, requested: now(), decided: null, by: null, comment: null };
   writeJson(gateFile(root, run.id, name), gate);
   addEvent(root, run.id, "gate.requested", { gate: name, artifact });
@@ -8008,8 +8022,9 @@ function startStage(root, run, id) {
 }
 function unmet(root, run, stage, cfg) {
   if (stage.id === "architect" && run.arch_needed === null) return "record the decision first: run set arch_needed=true|false";
-  if (stage.id === "architect" && run.arch_needed && !fs6.existsSync(path6.join(runDir(root, run.id), ARTIFACTS.architect)))
-    return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
+  const arch = artifactOf(cfg, "architect");
+  if (stage.id === "architect" && run.arch_needed && !fs6.existsSync(path6.join(runDir(root, run.id), arch)))
+    return `arch_needed is true but ${arch} does not exist`;
   if (stage.id === "spec" && !fs6.existsSync(path6.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
   const tree = fingerprint(root, run);
   const stale = (evidence) => (evidence?.tree ?? null) !== tree;
@@ -8064,7 +8079,7 @@ function endStage(root, run, id, { status = "ok", note = "" } = {}) {
   }
   if (status === "ok" && needsHuman(stage, { root, run, cfg })) {
     stage.status = "gated";
-    requestGate(root, run, id);
+    requestGate(root, run, id, artifactOf(cfg, id));
     run.status = "awaiting_human";
   } else {
     stage.status = status;
@@ -8135,6 +8150,7 @@ function nextAction(root, run) {
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
       ...policyFiles(root),
+      ...documentsOf(cfg, stage.id),
       unattended: run.unattended
     };
   }
@@ -10419,7 +10435,7 @@ function readAgentTranscript(root, runId, agentId, claudeDir = process.env.CLAUD
 var IDLE = { state: "idle", last_tick: null, current: null };
 var DONE_MAX = 20;
 var SETTLED2 = ["done", "blocked", "failed"];
-var LATEST = ["triage.json", "arch/decision.md", "arch/ARCHITECTURE.md", "spec/SPEC.md", "verify.json", "critique.json", "pr-body.md"];
+var LATEST = ["triage.json", "arch/decision.md", "arch/ARCHITECTURE.html", "arch/ARCHITECTURE.md", "spec/SPEC.md", "verify.json", "critique.json", "pr-body.md"];
 var r65 = (x) => Math.round(x * 1e6) / 1e6;
 var when = (c) => Date.parse(c.ended ?? c.started) || 0;
 function ledgerTotal(root) {
@@ -10467,13 +10483,14 @@ function readFacts(root, id) {
   }
   return { run, events: lines2(path17.join(dir, "events.jsonl")), approvals, gates: gates2 };
 }
+var openingComment = (html) => /^\s*(?:<!doctype[^>]*>\s*)?<!--([\s\S]*?)-->/i.exec(html.slice(0, 16384))?.[1].trim() ?? "";
 function statusLine(dir) {
   const from = LATEST.findLast((rel) => fs17.existsSync(path17.join(dir, rel)));
   if (!from) return null;
   try {
     const text2 = fs17.readFileSync(path17.join(dir, from), "utf8");
     const json = from.endsWith(".json") ? JSON.parse(text2) : null;
-    const bullets2 = json ? from === "triage.json" ? summaryFromTriage(json) : summaryFromFindings(json.findings) : parseSummary(text2);
+    const bullets2 = json ? from === "triage.json" ? summaryFromTriage(json) : summaryFromFindings(json.findings) : parseSummary(from.endsWith(".html") ? openingComment(text2) : text2);
     const line = statusText(bullets2);
     return line ? { text: line, from } : null;
   } catch {
@@ -10800,10 +10817,10 @@ var statOf = (p) => {
 };
 function settings(root) {
   try {
-    const { locations, assets } = loadConfig(root).documents;
-    return { locations: locations.map(partsOf), assets: assets.map(partsOf) };
+    const { format, locations, assets } = loadConfig(root).documents;
+    return { format, locations: locations.map(partsOf), assets: assets.map(partsOf) };
   } catch {
-    return { locations: [], assets: [] };
+    return { format: "markdown", locations: [], assets: [] };
   }
 }
 function baseOf(root, run) {
@@ -10830,9 +10847,9 @@ function runFolders(root, id) {
 }
 function allowed(root, run) {
   const { locations, assets } = settings(root);
-  const listed = [...locations, ...assets];
+  const listed2 = [...locations, ...assets];
   const base = baseOf(root, run);
-  return [...runFolders(root, run.id), ...folders(root, [], listed), ...base.length ? folders(root, base, listed) : []];
+  return [...runFolders(root, run.id), ...folders(root, [], listed2), ...base.length ? folders(root, base, listed2) : []];
 }
 function resolveIn(root, dirs, parts, types = TYPES) {
   if (parts.some((p) => !p || p === "." || p === ".." || /[/\\\0]/.test(p))) return null;
@@ -10854,10 +10871,10 @@ function walk(dir, under = []) {
   return entries.filter((e) => !e.name.startsWith(".")).flatMap((e) => e.isDirectory() ? walk(dir, [...under, e.name]) : [[...under, e.name]]);
 }
 var urlOf = (prefix, real3, parts) => {
-  if (!prefix) return null;
-  const s = fs18.statSync(real3);
-  return `${prefix}${parts.map(encodeURIComponent).join("/")}?v=${s.mtimeMs}-${s.size}`;
+  const s = prefix && statOf(real3);
+  return s ? `${prefix}${parts.map(encodeURIComponent).join("/")}?v=${s.mtimeMs}-${s.size}` : null;
 };
+var listed = (entries) => Object.fromEntries(entries.filter(([, url]) => url));
 function repository(root, run, prefix) {
   const base = baseOf(root, run);
   const dirs = folders(root, base, settings(root).locations);
@@ -10879,7 +10896,7 @@ function repository(root, run, prefix) {
   const pages = shown.flatMap((d) => d.html ? [d.html] : []).sort((a, b) => byName(a.name, b.name));
   return {
     files: shown.flatMap((d) => d.md ? [d.md.name] : []).sort(),
-    pages: Object.fromEntries(prefix ? pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)]) : []),
+    pages: listed(pages.map((p) => [p.name, urlOf(prefix, p.real, p.parts)])),
     truncated: docs.size > LIMIT
   };
 }
@@ -10922,15 +10939,20 @@ function documentsView(root, id, page) {
     if (version) versions[gate] = version;
   }
   const own = runFolders(root, run.id);
-  const pages = {};
-  for (const sub of prefix ? ["arch", "spec"] : []) {
+  const pages = [];
+  const outdated = [];
+  for (const sub of ["arch", "spec"]) {
     for (const rest of walk(path18.join(runDir(root, run.id), sub))) {
       const parts = [".factory", "runs", run.id, sub, ...rest];
       const real3 = /\.html$/.test(rest.at(-1)) && resolveIn(root, own, parts);
-      if (real3) pages[[sub, ...rest].join("/")] = urlOf(prefix, real3, parts);
+      if (!real3) continue;
+      const name = [sub, ...rest].join("/");
+      pages.push([name, urlOf(prefix, real3, parts)]);
+      const md = name.replace(/\.html$/, ".md");
+      if (statOf(path18.join(runDir(root, run.id), md))?.mtimeMs > statOf(real3)?.mtimeMs) outdated.push(md);
     }
   }
-  return { documents: { format: "markdown" }, pages, versions, repository: repository(root, run, prefix) };
+  return { documents: { format: settings(root).format }, pages: listed(pages), outdated, versions, repository: repository(root, run, prefix) };
 }
 function answer(res, code, type, body) {
   res.writeHead(code, { "content-type": type, ...HEADERS });

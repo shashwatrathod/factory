@@ -16,7 +16,7 @@ export const IDLE = { state: 'idle', last_tick: null, current: null };
 const DONE_MAX = 20;
 const SETTLED = ['done', 'blocked', 'failed'];
 // Artifacts in stage order; the last one that exists supplies the status line.
-const LATEST = ['triage.json', 'arch/decision.md', 'arch/ARCHITECTURE.md', 'spec/SPEC.md', 'verify.json', 'critique.json', 'pr-body.md'];
+const LATEST = ['triage.json', 'arch/decision.md', 'arch/ARCHITECTURE.html', 'arch/ARCHITECTURE.md','spec/SPEC.md', 'verify.json', 'critique.json', 'pr-body.md'];
 const r6 = (x) => Math.round(x * 1e6) / 1e6;
 const when = (c) => Date.parse(c.ended ?? c.started) || 0;
 
@@ -52,6 +52,9 @@ function readFacts(root, id) {
   return { run, events: lines(path.join(dir, 'events.jsonl')), approvals, gates };
 }
 
+/** The text of the comment an HTML document opens with (a doctype may stand before it), else ''. */
+const openingComment = (html) => /^\s*(?:<!doctype[^>]*>\s*)?<!--([\s\S]*?)-->/i.exec(html.slice(0, 16384))?.[1].trim() ?? '';
+
 /** The first bullet of the Summary of the latest artifact, and where it came from. No fallback to an earlier file. */
 function statusLine(dir) {
   const from = LATEST.findLast((rel) => fs.existsSync(path.join(dir, rel)));
@@ -59,7 +62,7 @@ function statusLine(dir) {
   try {
     const text = fs.readFileSync(path.join(dir, from), 'utf8');
     const json = from.endsWith('.json') ? JSON.parse(text) : null;
-    const bullets = json ? (from === 'triage.json' ? summaryFromTriage(json) : summaryFromFindings(json.findings)) : parseSummary(text);
+    const bullets = json ? (from === 'triage.json' ? summaryFromTriage(json) : summaryFromFindings(json.findings)) : parseSummary(from.endsWith('.html') ? openingComment(text) : text);
     const line = statusText(bullets);
     return line ? { text: line, from } : null;
   } catch {

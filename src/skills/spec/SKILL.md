@@ -13,3 +13,5 @@ Run factoryctl as: `{{CTL}}`.
    answers in. Unattended with open questions: end the stage `fail` with the questions as the note.
 4. If the spec lists more than one slice: `factoryctl run set slices=<n>`.
 5. End the stage `ok`. A human gate follows when the config asks for one.
+
+{{DOCUMENTS}}

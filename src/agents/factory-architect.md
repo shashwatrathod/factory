@@ -47,3 +47,5 @@ You may recommend a hybrid, but say which parts came from where. Do not invent c
 
 Apply the human's feedback to `ARCHITECTURE.md` and `ADR.md` and keep their `## Summary` current. If you
 disagree, say why once, then do what they asked.
+
+{{DOCUMENTS}}

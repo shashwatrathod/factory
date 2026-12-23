@@ -157,7 +157,25 @@ export const gateFile = (root, id, name) => path.join(runDir(root, id), 'gates',
 
 const ARTIFACTS = { architect: 'arch/ARCHITECTURE.md', spec: 'spec/SPEC.md' };
 
-export function requestGate(root, run, name, artifact = ARTIFACTS[name] || null) {
+/** The document a stage must write and its gate names. Only the architecture one can be HTML; `cfg` is read for it. */
+const artifactOf = (cfg, name) => (name === 'architect' && cfg.documents.format === 'html' ? 'arch/ARCHITECTURE.html' : ARTIFACTS[name] || null);
+
+/** The files each stage writes, per `documents.format`. */
+const OUTPUTS = {
+  markdown: { architect: ['arch/ARCHITECTURE.md', 'arch/ADR.md'], spec: ['spec/SPEC.md'] },
+  'markdown+html': { architect: ['arch/ARCHITECTURE.md', 'arch/ADR.md', 'arch/ARCHITECTURE.html', 'arch/ADR.html'], spec: ['spec/SPEC.md', 'spec/SPEC.html'] },
+  html: { architect: ['arch/ARCHITECTURE.html', 'arch/ADR.md', 'arch/ADR.html'], spec: ['spec/SPEC.md', 'spec/SPEC.html'] },
+};
+
+/** `documents` for a stage action; absent with the default settings. */
+function documentsOf(cfg, id) {
+  const { format, locations } = cfg.documents;
+  if (format === 'markdown' && !locations.length) return {};
+  const outputs = OUTPUTS[format][id];
+  return { documents: { format, locations, ...(outputs && { outputs }) } };
+}
+
+export function requestGate(root, run, name, artifact = artifactOf(name === 'architect' ? loadConfig(root) : null, name)) {
   const gate = { name, status: 'pending', artifact, requested: now(), decided: null, by: null, comment: null };
   writeJson(gateFile(root, run.id, name), gate);
   addEvent(root, run.id, 'gate.requested', { gate: name, artifact });
@@ -304,8 +322,9 @@ export function startStage(root, run, id) {
 /** The reasons a stage may not be reported successful. These are checked in code, not by the agent. */
 function unmet(root, run, stage, cfg) {
   if (stage.id === 'architect' && run.arch_needed === null) return 'record the decision first: run set arch_needed=true|false';
-  if (stage.id === 'architect' && run.arch_needed && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.architect)))
-    return `arch_needed is true but ${ARTIFACTS.architect} does not exist`;
+  const arch = artifactOf(cfg, 'architect');
+  if (stage.id === 'architect' && run.arch_needed && !fs.existsSync(path.join(runDir(root, run.id), arch)))
+    return `arch_needed is true but ${arch} does not exist`;
   if (stage.id === 'spec' && !fs.existsSync(path.join(runDir(root, run.id), ARTIFACTS.spec))) return `${ARTIFACTS.spec} does not exist`;
   const tree = fingerprint(root, run);
   const stale = (evidence) => (evidence?.tree ?? null) !== tree;
@@ -365,7 +384,7 @@ export function endStage(root, run, id, { status = 'ok', note = '' } = {}) {
 
   if (status === 'ok' && needsHuman(stage, { root, run, cfg })) {
     stage.status = 'gated';
-    requestGate(root, run, id);
+    requestGate(root, run, id, artifactOf(cfg, id));
     run.status = 'awaiting_human';
   } else {
     stage.status = status;
@@ -445,6 +464,7 @@ export function nextAction(root, run) {
       run_dir: runDir(root, run.id),
       worktree: run.worktree,
       ...policyFiles(root),
+      ...documentsOf(cfg, stage.id),
       unattended: run.unattended,
     };
   }

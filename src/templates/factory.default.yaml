@@ -18,6 +18,7 @@ limits:
   max_diff_lines: 400
   run_timeout_min: 90
 documents:
+  format: markdown   # markdown | markdown+html | html: what agents write
   locations: []   # folders with architecture documents, shown in the dashboard
   assets: []      # more folders that HTML pages may load files from
 stop_conditions:

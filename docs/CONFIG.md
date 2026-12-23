@@ -22,6 +22,7 @@ Maps merge key by key; lists are replaced. `factoryctl config resolve` prints th
 | `dashboard.port` / `resume_command` | `[]` disables headless resume |
 | `dashboard.allow_resume` | whether a dashboard decision may start `resume_command`. Unset: `true` for `factoryctl dashboard`, `false` for `dashboard --all`. An explicit value is honoured in both |
 | `pricing.models.<id>.<kind>` | USD per million tokens for the cost report; see [Prices](#prices) |
+| `documents.format` | `markdown` (default), `markdown+html`, `html`: what agents write; see [HTML pages](#html-pages) |
 | `documents.locations` | folders with this repository's architecture documents, shown in the dashboard; see [HTML pages](#html-pages) |
 | `documents.assets` | more folders that HTML pages may load files from |
 
@@ -100,8 +101,15 @@ below.
 A `.html` file beside a `.md` file (`ARCHITECTURE.html`, `ARCHITECTURE.md`) is its HTML version. The Documents tab shows
 it in a frame, with a switch to Markdown and "Open in new tab".
 
+`documents.format` says what agents write. With `markdown+html` they write both and you approve the Markdown; missing
+HTML blocks nothing. With `html` the architecture document is `arch/ARCHITECTURE.html` alone, which the architect stage
+requires and its gate names; it opens with an HTML comment holding the `## Summary` bullets. The spec and the decision
+record keep their Markdown in every format. When a page is older than its Markdown, the Markdown is shown first.
+An older plugin cannot finish a run that has only HTML: set `format: markdown` before rolling back.
+
 ```yaml
 documents:
+  format: markdown+html
   locations: [docs/architecture]   # documents to show; their folders may also be loaded from
   assets: [docs/assets]            # more folders pages may load from
 ```

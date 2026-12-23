@@ -33,11 +33,14 @@ it with the updated position). Agents cannot talk to each other; the files are t
 
 ## 4. Synthesize
 
-Spawn `{{AGENT:factory-architect}}` with task "synthesize". Check that `arch/ARCHITECTURE.md` and
-`arch/ADR.md` exist and that each starts with a `## Summary` of 3 to 5 bullets (the board shows the first
-one), then end the stage `ok`. The human gate follows.
+Spawn `{{AGENT:factory-architect}}` with task "synthesize". Check that the files in `documents.outputs`
+(without `documents`: `arch/ARCHITECTURE.md` and `arch/ADR.md`) exist and that each starts with a `## Summary`
+of 3 to 5 bullets (the board shows the first one; HTML is covered under Documents below), then end the stage
+`ok`. The human gate follows.
 
 ## Revising after feedback
 
 When the stage comes back with `feedback`, do not repeat the debate. Spawn the architect with task
 "revise" and the feedback. Re-run proposers only if the feedback asks for a new direction.
+
+{{DOCUMENTS}}

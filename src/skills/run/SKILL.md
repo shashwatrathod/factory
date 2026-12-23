@@ -67,8 +67,8 @@ again. Never restore or edit the files yourself. Unattended: run `factoryctl run
 
 Spawn agents with {{SPAWNER}}. A new agent knows nothing about this conversation, so its prompt must
 contain: the task, the run directory, the worktree path, the slice, any human feedback, the `charter` and
-`config` paths that `run next` gave (both are in the main checkout, not in the worktree), and the exact
-factoryctl command written out in full (`{{CTL}}`).
+`config` paths that `run next` gave (both are in the main checkout, not in the worktree), its `documents` object when
+it gave one, and the exact factoryctl command written out in full (`{{CTL}}`).
 
 Start every agent prompt with the line `FACTORY_RUN=<run id>` (the id `run new` printed). The factory's
 hooks use it to record each agent's work, time and cost on the right run when several runs are active.

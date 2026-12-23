@@ -59,14 +59,42 @@ export function pickDocs(d, ui = {}) {
   let [files, gateSeen] = [ui.files || [], ui.gateSeen ?? null];
   const waiting = d.status === 'awaiting_human' && (d.gates || []).find((g) => g.status === 'pending');
   const key = waiting && `${d.id}/${waiting.name}/${waiting.requested}`;
-  if (key && key !== gateSeen && list.includes(waiting.artifact)) [files, gateSeen] = [[waiting.artifact], key];
+  // An HTML gate document is listed under its Markdown when there is one.
+  const named = waiting && (list.includes(waiting.artifact) ? waiting.artifact : waiting.artifact?.replace(/\.html$/, '.md'));
+  if (key && key !== gateSeen && list.includes(named)) [files, gateSeen] = [[named], key];
+  // A page chosen alone is listed under its Markdown once that appears.
+  files = files.map((f) => (list.includes(f) || repo.includes(f) || !f.endsWith('.html') ? f : f.replace(/\.html$/, '.md')));
   if (!files.some((f) => list.includes(f) || repo.includes(f))) files = list.length ? [list.find((f) => /^arch\/ARCHITECTURE\.(md|html)$/.test(f)) || list[0]] : [];
   const compare = COMPARE.map(([prefix, label]) => ({ label, files: list.filter((f) => f.startsWith(prefix) && f.endsWith('.md')) })).filter((c) => c.files.length > 1);
   return { list, repo, files, gateSeen, compare };
 }
 
 /** The page URL to show in the frame: one document, with an HTML version, not switched to Markdown. */
-const framedUrl = (d, files, ui) => (files.length === 1 && ui.view?.[files[0]] !== 'md' ? pageOf(d, files[0]) : null);
+const framedUrl = (d, files, ui) => (files.length === 1 && (ui.view?.[files[0]] ?? (d.outdated?.includes(files[0]) ? 'md' : 'html')) !== 'md' ? pageOf(d, files[0]) : null);
+
+// The run documents that should have an HTML version when the format asks for HTML.
+const PAIRED = ['arch/ARCHITECTURE.md', 'arch/ADR.md', 'spec/SPEC.md'];
+
+/**
+ * Which view a document with a page opens in, decided the first time it is shown and then left to the operator: a
+ * live update never swaps a shown page for its Markdown.
+ */
+function chooseViews(d, sel, ui) {
+  for (const f of sel.files) {
+    // A page that was on screen alone stays on screen once its Markdown appears.
+    const alone = ui.files?.includes(htmlOf(f)) && f.endsWith('.md');
+    if (pageOf(d, f) && ui.view && !ui.view[f]) ui.view[f] = !alone && d.outdated?.includes(f) ? 'md' : 'html';
+  }
+}
+
+/** Why a run document shows as Markdown, when that needs saying. */
+function noteOf(d, f) {
+  if (f.startsWith(REPO)) return '';
+  const url = pageOf(d, f);
+  const note = url ? d.outdated?.includes(f) && 'The HTML version is older than the Markdown; showing the Markdown.'
+    : PAIRED.includes(f) && ['markdown+html', 'html'].includes(d.documents?.format) && 'No HTML version of this document; showing the Markdown.';
+  return note ? `<p class="notice">${note}</p>` : '';
+}
 
 const gateOf = (d) => (d.gates || []).find((g) => g.status === 'pending');
 
@@ -110,7 +138,7 @@ function frameOf(d, ui, doc, url) {
   const current = gate && htmlOf(gate.artifact || '') === htmlOf(doc) ? d.versions?.[gate.name] : undefined;
   const path = (u) => u.split('?')[0];
   let f = ui.frame;
-  if (!f || f.doc !== doc || path(f.src) !== path(url)) f = ui.frame = { doc, src: url, version: current, gate: current === undefined ? null : gate.name };
+  if (!f || htmlOf(f.doc) !== htmlOf(doc) || path(f.src) !== path(url)) f = ui.frame = { doc, src: url, version: current, gate: current === undefined ? null : gate.name };
   else if (f.src === url && current !== undefined && f.gate !== gate.name) Object.assign(f, { version: current, gate: gate.name });
   f.stale = f.src !== url || (f.gate !== null && current !== undefined && f.version !== current);
   return f;
@@ -149,7 +177,7 @@ function docsTab(d, sel, ui) {
     const t = ui.texts?.[f];
     const waiting = !t || (t.error === undefined && ui.markdown === undefined);
     const body = waiting ? '<p class="empty">Loading…</p>' : t.error !== undefined ? `<p class="empty">Could not load this file: ${esc(t.error)}</p>` : markup(t.text, ui.markdown);
-    return `<article class="doc"><small>${esc(bare(f))}</small>${body}</article>`;
+    return `<article class="doc"><small>${esc(bare(f))}</small>${noteOf(d, f)}${body}</article>`;
   });
   return { body: `${head}${bar}\n<div class="panes">${panes.join('\n')}</div>`, frame: null };
 }
@@ -355,6 +383,7 @@ function drawerParts(d, ui) {
   const b = d.board || {};
   const card = b.card || {};
   const sel = pickDocs(d, ui);
+  if (ui.tab === 'documents') chooseViews(d, sel, ui); // before `ui.files` moves on: it says what was on screen
   Object.assign(ui, { files: sel.files, gateSeen: sel.gateSeen });
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'agents';
   const now = nowOf(ui);

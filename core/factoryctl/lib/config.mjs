@@ -6,6 +6,7 @@ import { FactoryError, assetDir } from './util.mjs';
 export const TIERS = ['revival', 'greenfield', 'oss', 'client-production'];
 const MODES = ['docker', 'host', 'auto'];
 const TRAILERS = ['block', 'allow'];
+const FORMATS = ['markdown', 'markdown+html', 'html'];
 const WHEN = /^(always|arch_needed|load_bearing_touched|tier>=(revival|greenfield|oss|client-production)|issue_label:.+)$/;
 
 export const loadDefaults = () =>
@@ -53,11 +54,12 @@ function badFolder(entry) {
 function folderErrors(documents) {
   if (documents === undefined) return [];
   if (!isObject(documents)) return ['documents must be a mapping'];
-  return ['locations', 'assets'].flatMap((key) => {
+  const format = documents.format === undefined || FORMATS.includes(documents.format) ? [] : [`documents.format must be one of ${FORMATS.join(', ')}`];
+  return format.concat(['locations', 'assets'].flatMap((key) => {
     const list = documents[key];
     if (!Array.isArray(list) || !list.every((e) => typeof e === 'string')) return [`documents.${key} must be a list of folders`];
     return list.filter(badFolder).map((e) => `documents.${key}: "${e}" is not allowed; name a folder inside the repository other than its root, .git or .factory`);
-  });
+  }));
 }
 
 export function validate(cfg) {
