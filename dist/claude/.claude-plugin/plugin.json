@@ -1,6 +1,6 @@
 {
   "name": "factory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A software factory for your coding agent. Triage, architecture debate, behaviour specs, test-first implementation in Docker, independent verification and a draft PR, with humans at the gates.",
   "author": {
     "name": "Shashwat Rathod"
